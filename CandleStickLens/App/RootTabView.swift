@@ -1,9 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// The app's top-level tabs, in display order.
+/// The app's top-level tabs, in display order (D21).
 enum AppTab: Hashable {
-    case scanner, market, portfolio, settings
+    case watchlist, orders, portfolio, scanner, account
 }
 
 /// Root navigation, and the market-data lifecycle: load the cache and sync at launch, check again whenever the app
@@ -15,27 +15,32 @@ struct RootTabView: View {
     @Environment(MarketStore.self) private var market: MarketStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selection: AppTab = .scanner
+    @State private var selection: AppTab = .watchlist
 
     var body: some View {
         TabView(selection: $selection) {
+            WatchlistView()
+                .tabItem { Label("Watchlist", systemImage: "bookmark") }
+                .tag(AppTab.watchlist)
+
+            OrdersView()
+                .tabItem { Label("Orders", systemImage: "doc.text") }
+                .tag(AppTab.orders)
+
+            PortfolioView()
+                .tabItem { Label("Portfolio", systemImage: "briefcase") }
+                .tag(AppTab.portfolio)
+                .badge(market?.update?.crossings.count ?? 0)
+
             ScannerView()
                 .tabItem { Label("Scanner", systemImage: "viewfinder") }
                 .tag(AppTab.scanner)
 
-            MarketWatchView()
-                .tabItem { Label("Market", systemImage: "chart.bar.xaxis") }
-                .tag(AppTab.market)
-
-            PortfolioDashboardView()
-                .tabItem { Label("Portfolio", systemImage: "chart.line.uptrend.xyaxis") }
-                .tag(AppTab.portfolio)
-                .badge(market?.update?.crossings.count ?? 0)
-
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+            AccountView()
+                .tabItem { Label("Account", systemImage: "person.crop.circle") }
+                .tag(AppTab.account)
         }
+        .tint(Theme.accent)
         .task { await market?.start(context: modelContext) }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, let market else { return }

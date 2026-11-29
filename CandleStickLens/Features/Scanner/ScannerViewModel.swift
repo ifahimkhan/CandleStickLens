@@ -267,7 +267,7 @@ final class ScannerViewModel {
 
     // MARK: Trade hand-off
 
-    /// The Scanner → TradeActionSheet hand-off; the sheet sizes the quantity.
+    /// The Scanner → OrderSheet hand-off; the order window sizes the quantity.
     func makeDraft() -> TradeDraft {
         TradeDraft(
             symbol: "",

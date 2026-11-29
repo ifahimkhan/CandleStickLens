@@ -72,6 +72,9 @@ struct PnLEngineTests {
         #expect(Money.isApproximatelyEqual(summary.realizedPnL + summary.unrealizedPnL, summary.equity - 100_000))
         #expect(Money.isApproximatelyEqual(summary.totalPnL, summary.equity - 100_000))
         #expect(summary.openCount == 2 && summary.closedCount == 2)
+        #expect(Money.isApproximatelyEqual(summary.openCost, 92_420), "16 × 3,120 + 500 × 85")
+        #expect(Money.isApproximatelyEqual(summary.marketValue, 92_450), "16 × 3,150 + 500 × 84.10")
+        #expect(Money.isApproximatelyEqual(summary.marketValue - summary.openCost, summary.unrealizedPnL))
     }
 
     @Test("Only an exit above entry is a win; breakeven counts as a loss (D5)")
