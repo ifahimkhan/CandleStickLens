@@ -14,7 +14,7 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            PlaceholderTab(title: "Scanner")
+            ScannerView()
                 .tabItem { Label("Scanner", systemImage: "viewfinder") }
                 .tag(AppTab.scanner)
 

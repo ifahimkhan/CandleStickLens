@@ -108,6 +108,7 @@ working inside an existing project. Do not change production behaviour. Make onl
 - `fittedRect(1179×2556 in 390×600)` = (56.62, 0, 276.76, 600) ± 0.01; `fittedRect(1920×1080 in 390×600)` =
   (0, 190.3125, 390, 219.375); wide unitY 0.5 → viewY 300; tall unitY 0.25 → viewY 150; `unitY(viewY:)` clamps to 0…1;
   `nearestLine` picks the closest line within 22 pt and returns nil outside it.
+- Same file, `@MainActor` suite on `ScannerPreviewChart.model(size: .wideSize)`: defaults 1216.65 / 1206.65 / 1236.65; SL drag to unitY 0.30 → 1216.60 (target 1216.75); target drag to 0.10 → 1240.00 unlinked, entry to 0.05 → 1239.95, relink → 1306.55.
 
 ---
 

@@ -269,7 +269,7 @@ Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute 
 | 3 | `prompts/prompt_3_domain_logic.md` | PositionSizer, PnLEngine, TradeLedger | P1 | [x] done | 2 |
 | 4 | `prompts/prompt_4_vision.md` | Price-axis OCR, calibration, pattern stub | P1 | [x] done | 1 |
 | 5 | `prompts/prompt_5_ui_paper_trade.md` | Trade sheet, portfolio, update price | P1 | [x] done | 3, 4 |
-| 6 | `prompts/prompt_6_ui_scanner.md` | Scanner + OverlayCanvas | P1 | [ ] pending | 4, 5 |
+| 6 | `prompts/prompt_6_ui_scanner.md` | Scanner + OverlayCanvas | P1 | [x] done | 4, 5 |
 | 7 | `prompts/prompt_7_ui_settings.md` | Settings | P2 | [ ] pending | 3 |
 | 8 | `prompts/prompt_8_testing.md` | Unit tests | P1 | [ ] pending | 3, 4 (6 for geometry tests) |
 
@@ -294,3 +294,4 @@ Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 
 | 2026-11-29 | `Money`, `PositionSizer`, `PnLEngine` (+ `TradeFigures`, `PortfolioSummary`, `PatternWinRate`), `TradeDraft`, `TradeLedger` (+ `LedgerError`, `PriceAlert`, save-or-rollback). All reference fixtures matched exactly in a temporary test (deleted) | prompt_3 |
 | 2026-11-29 | `ImagePreprocessor` (ImageIO decode; `@MainActor` UIImage helpers), `PriceScale` (+ fit, parser, `VisionGeometry`), `PriceAxisOCR`, `PatternDetector` stub. Temporary checks (deleted) passed incl. real OCR on a synthetic 1179×2556 screenshot (26.8 s) | prompt_4 |
 | 2026-11-29 | `PortfolioDashboardView`, `TradeActionSheet`, `UpdatePriceSheet`, `TradeRowView`, `DecimalInput` (text-backed number fields); Portfolio tab live. Rendered light/dark in a temporary check (deleted): all figures match | prompt_5 |
+| 2026-11-29 | `OverlayGeometry`, `OverlayCanvas`, `ScannerViewModel`, `ScannerView` (+ `ScannerPreviewChart`); Scanner tab live. Temporary checks (deleted): view-model clamps/linking exact; tall, wide, landscape and calibration renders put lines on the right prices | prompt_6 |
