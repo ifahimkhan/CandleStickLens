@@ -38,7 +38,7 @@ alerts, and close the trade — with every cash change going through `TradeLedge
 3. `Features/PaperTrade/TradeActionSheet.swift`
 4. `Features/PaperTrade/UpdatePriceSheet.swift`
 5. `Features/PaperTrade/PortfolioDashboardView.swift`
-6. Swap the Portfolio placeholder in `App/RootTabView.swift` (one-line change).
+6. Swap the Portfolio placeholder in `App/RootTabView.swift` (one-line change); if no tab uses `PlaceholderTab` anymore, delete it.
 7. **Validate** — warning gate + unit tests clean; every `#Preview` injects `.modelContainer(PreviewSampleData.shared)`
    (sheets use `PreviewSampleData.sampleOpenTrade`). Mark prompt 5 `[x]` in CLAUDE.md and add a Change Log row.
 
@@ -62,6 +62,7 @@ alerts, and close the trade — with every cash change going through `TradeLedge
   call `onExecuted`, dismiss; on failure show the `LedgerError` message inline (no crash, no silent failure).
 
 ### `PortfolioDashboardView`
+- Owns its `NavigationStack`, titled "Portfolio"; `RootTabView` hosts it directly (no second stack).
 - `@Query` wallets and trades (`entryDate` desc); `PnLEngine.summary` + `winRates` on `TradeFigures`.
 - Header 2×2 grid of `MetricTile`: Virtual Equity; Available Cash; Realized P&L (₹ + % of capital);
   Unrealized P&L (₹ + % of cost). P&L values tinted with `Theme.pnlColor`.

@@ -41,7 +41,7 @@ aspect ratio (tall Kite mobile ≈ 9:19.5, wide TradingView 16:9).
 3. `Features/Scanner/OverlayCanvas.swift`
 4. `Features/Scanner/ScannerViewModel.swift`
 5. `Features/Scanner/ScannerView.swift`
-6. Swap the Scanner placeholder in `RootTabView` (one-line change).
+6. Swap the Scanner placeholder in `RootTabView` (one-line change); if no tab uses `PlaceholderTab` anymore, delete it.
 7. **Validate** — warning gate + unit tests clean; previews for both a tall and a wide synthetic image
    (draw them with `UIGraphicsImageRenderer`), injecting `.modelContainer(PreviewSampleData.shared)`.
    Mark prompt 6 `[x]` in CLAUDE.md and add a Change Log row.

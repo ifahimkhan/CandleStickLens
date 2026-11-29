@@ -36,7 +36,7 @@ offline / paper-trading disclaimer.
 
 1. **Inspect first** — read the files above and `App/RootTabView.swift`; note exact API names. Write nothing yet.
 2. `Features/Settings/SettingsView.swift` with the sections below.
-3. Swap the Settings placeholder in `RootTabView` (one-line change).
+3. Swap the Settings placeholder in `RootTabView` (one-line change); if no tab uses `PlaceholderTab` anymore, delete it.
 4. **Validate** — warning gate + unit tests clean; `#Preview` injects `.modelContainer(PreviewSampleData.shared)`.
    Mark prompt 7 `[x]` in CLAUDE.md and add a Change Log row.
 

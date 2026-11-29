@@ -142,7 +142,8 @@ CandleStickLens/                      ← repo root
   Tests compare money with tolerance 0.005.
 - Exactly one `VirtualWallet` and one `UserRiskProfile`, created by `DataSeeder.seedIfNeeded` (idempotent).
 - Navigation: `RootTabView` = `TabView` with `.tabItem` + `.tag` (iOS 18's `Tab` API is unavailable at 17.0).
-  Each tab owns a `NavigationStack`. Sheets use `.sheet(item:)` with Identifiable values.
+  Each tab's root view (`ScannerView`, `PortfolioDashboardView`, `SettingsView`) owns its `NavigationStack`;
+  `RootTabView` hosts them directly — never wrap them in a second stack. Sheets use `.sheet(item:)` with Identifiable values.
 - Scanner → trade hand-off is the `TradeDraft` value. Its `patternType` is a `String` (`PatternTag.rawValue`)
   so `Core/Trading` never imports `Core/Vision` types.
 - APIs newer than iOS 17 only behind `if #available`; prefer iOS 17 equivalents.
@@ -259,7 +260,7 @@ Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute 
 
 | # | File | Domain | Priority | Status | Depends on |
 |---|------|--------|----------|--------|-----------|
-| 1 | `prompts/prompt_1_architecture.md` | Build settings, skeleton, design system, ₹ formatting | P1 | [ ] pending | — |
+| 1 | `prompts/prompt_1_architecture.md` | Build settings, skeleton, design system, ₹ formatting | P1 | [x] done | — |
 | 2 | `prompts/prompt_2_storage.md` | SwiftData models, container, seeding | P1 | [ ] pending | 1 |
 | 3 | `prompts/prompt_3_domain_logic.md` | PositionSizer, PnLEngine, TradeLedger | P1 | [ ] pending | 2 |
 | 4 | `prompts/prompt_4_vision.md` | Price-axis OCR, calibration, pattern stub | P1 | [ ] pending | 1 |
@@ -284,3 +285,4 @@ Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 
 | Date | Change | Prompt |
 |------|--------|--------|
 | 2026-11-29 | Prompt set generated; decisions D1–D15 recorded; toolchain facts verified by scratch build | — |
+| 2026-11-29 | iOS 17.0 + Swift 6 settings; app entry in `App/`; `RootTabView` (3 placeholder tabs); `Theme`, `FlatComponents`, `INRFormat`; `.gitignore`. Prompt-set fix: tab root views own their `NavigationStack` | prompt_1 |
