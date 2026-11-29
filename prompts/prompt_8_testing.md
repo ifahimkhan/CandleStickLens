@@ -98,6 +98,10 @@ working inside an existing project. Do not change production behaviour. Make onl
 ### `DataSeederTests` (`@MainActor`)
 - Seeding twice → exactly one wallet (1,00,000 / 1,00,000) and one profile (1.0, 2.0).
 
+### `PreviewSampleDataTests` (`@MainActor`)
+- `PreviewSampleData.shared` holds 5 trades (2 open), 15 snapshots, wallet cash 8,972.45 ± 0.005;
+  `sampleOpenTrade.symbol == "SUZLON"`. (Nothing else executes this fixture before prompt 5's previews.)
+
 ### `OverlayGeometryTests` (nonisolated — only if prompt 6 is done)
 - `fittedRect(1179×2556 in 390×600)` = (56.62, 0, 276.76, 600) ± 0.01; `fittedRect(1920×1080 in 390×600)` =
   (0, 190.3125, 390, 219.375); wide unitY 0.5 → viewY 300; tall unitY 0.25 → viewY 150; `unitY(viewY:)` clamps to 0…1;
@@ -116,6 +120,7 @@ working inside an existing project. Do not change production behaviour. Make onl
 | CREATE | `CandleStickLensTests/PriceAxisOCRTests.swift` | scale, geometry, parser |
 | CREATE | `CandleStickLensTests/INRFormatTests.swift` | ₹ formatting |
 | CREATE | `CandleStickLensTests/DataSeederTests.swift` | seeding idempotency |
+| CREATE | `CandleStickLensTests/PreviewSampleDataTests.swift` | preview fixture sanity |
 | CREATE | `CandleStickLensTests/OverlayGeometryTests.swift` | only if prompt 6 is done |
 | MODIFY | `CLAUDE.md` | index status + Change Log row |
 
