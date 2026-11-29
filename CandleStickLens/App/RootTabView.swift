@@ -18,7 +18,7 @@ struct RootTabView: View {
                 .tabItem { Label("Scanner", systemImage: "viewfinder") }
                 .tag(AppTab.scanner)
 
-            PlaceholderTab(title: "Portfolio")
+            PortfolioDashboardView()
                 .tabItem { Label("Portfolio", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(AppTab.portfolio)
 
