@@ -51,13 +51,12 @@ entry, and (d) run a CoreML-ready pattern-detector stub — all off the main act
 
 ### `ImagePreprocessor` — `nonisolated enum`
 - `VisionPipelineError: LocalizedError` (`nonisolated`): `unreadableImage`, `recognitionFailed(String)`.
-- `normalizedOrientation(_ image: UIImage) -> UIImage` — redraw to `.up` with `UIGraphicsImageRenderer`
-  (format scale 1) only when `imageOrientation != .up`.
-- `downscaled(_ image: UIImage, maxLongEdge: CGFloat = 2048) -> UIImage`; `jpegData(_ image: UIImage, quality: 0.8) -> Data?`
-  (downscale first) — this is what `PaperTrade.chartImageData` stores.
-- `@concurrent static func decode(_ data: Data) async throws -> DecodedChart` where `DecodedChart: Sendable` holds
-  `displayImage: UIImage` (normalized, ≤ 2048 px), `ocrImage: CGImage` (normalized, full resolution),
-  `jpegData: Data`, `pixelSize: CGSize`.
+- `@MainActor` UIImage helpers (UIKit's renderer format reads main-screen state): `normalizedOrientation(_:)` redraws
+  to `.up` with `UIGraphicsImageRenderer` (format scale 1) only when `imageOrientation != .up`.
+- `downscaled(_ image: UIImage, maxLongEdge: CGFloat = 2048) -> UIImage`; `jpegData(_ image: UIImage, quality: 0.8) -> Data?`.
+- `@concurrent static func decode(_ data: Data) async throws -> DecodedChart` — ImageIO only (thumbnails with
+  `…FromImageAlways` + `…WithTransform`; JPEG on white): `displayImage` (upright, ≤ 2048 px), `ocrImage: CGImage`
+  (upright, full resolution), `jpegData` (what `PaperTrade.chartImageData` stores), `pixelSize`.
 
 ### `PriceScale.swift` — all `nonisolated`, `Sendable`, `Equatable`, pure
 - `struct AxisTick { var unitY: Double; var price: Double }`.
@@ -101,7 +100,8 @@ entry, and (d) run a CoreML-ready pattern-detector stub — all off the main act
 - `nonisolated struct VisionPatternDetector: PatternDetecting`:
   - `let modelURL: URL?` — default `Bundle.main.url(forResource: "CandlePatternClassifier", withExtension: "mlmodelc")`
     (absent today); `var isModelAvailable: Bool`.
-  - `@concurrent func detect(in:)` — preprocess (downscale to 512 px long edge; grayscale + contrast via
+  - `detect(in:)` — the plain async requirement of a `nonisolated protocol`, handing off to a `@concurrent` helper —
+    preprocess (downscale to 512 px long edge; grayscale + contrast via
     Core Image `CIColorControls`, saturation 0, contrast 1.2); with a model, load `VNCoreMLModel` inside the
     call, run `VNCoreMLRequest`, map `VNClassificationObservation.identifier` → `PatternTag(rawValue:)` keeping
     confidence ≥ 0.6, sorted desc; **without a model return `[]`** (D13 — never fabricate).

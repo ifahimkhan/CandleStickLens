@@ -90,6 +90,7 @@ working inside an existing project. Do not change production behaviour. Make onl
   cropRect (1640, 400, 360, 1200), imageHeight 2000 → 0.35.
 - `PriceLabelParser` (parameterized): "1,234.50" → 1234.5, "₹52.35" → 52.35, "1,25,000" → 125000, " 980 " → 980;
   nil for "10:15", "1.2K", "+1.25%", "-3.40", "Nov", "".
+- `VisionPatternDetector(modelURL: nil).detect` → `[]`; default init `isModelAvailable == false` (no model bundled, D13).
 
 ### `INRFormatTests` (nonisolated)
 - `currency(125000)` "₹1,25,000.00"; `currency(12345678.9)` "₹1,23,45,678.90"; `signedCurrency(1250.5)` "+₹1,250.50";
