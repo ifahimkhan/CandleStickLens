@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// The app's top-level tabs, in display order.
@@ -8,7 +9,7 @@ enum AppTab: Hashable {
 /// Root navigation.
 ///
 /// Each tab's root view owns its own `NavigationStack`; this view hosts those roots directly and never
-/// wraps them in a second stack. Feature prompts replace one `PlaceholderTab` line each.
+/// wraps them in a second stack.
 struct RootTabView: View {
     @State private var selection: AppTab = .scanner
 
@@ -22,29 +23,14 @@ struct RootTabView: View {
                 .tabItem { Label("Portfolio", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(AppTab.portfolio)
 
-            PlaceholderTab(title: "Settings")
+            SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
     }
 }
 
-/// Temporary tab content until the feature screens exist.
-private struct PlaceholderTab: View {
-    let title: String
-
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView(
-                "Coming soon",
-                systemImage: "hammer",
-                description: Text("\(title) is being built.")
-            )
-            .navigationTitle(title)
-        }
-    }
-}
-
 #Preview {
     RootTabView()
+        .modelContainer(PreviewSampleData.shared)
 }

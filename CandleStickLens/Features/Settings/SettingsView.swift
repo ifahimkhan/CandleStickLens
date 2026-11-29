@@ -1,0 +1,292 @@
+import SwiftData
+import SwiftUI
+
+/// Settings tab: risk per trade and default reward : risk, virtual capital top-up and reset (through `TradeLedger`),
+/// the App Group prepared for a future Share Extension, and the offline / paper-trading disclaimer.
+struct SettingsView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query private var profiles: [UserRiskProfile]
+    @Query private var wallets: [VirtualWallet]
+    @Query private var trades: [PaperTrade]
+
+    @State private var topUpText = ""
+    @State private var resetText = DecimalInput.text(DataSeeder.defaultCapital)
+    @State private var isConfirmingReset = false
+    @State private var capitalNotice: String?
+    @State private var capitalError: String?
+    @State private var completedChanges = 0
+    @FocusState private var isEditing: Bool
+
+    private static let topUpPresets: [Double] = [10_000, 50_000, 100_000]
+
+    private var wallet: VirtualWallet? { wallets.first }
+
+    /// Current equity — the base for risk per trade (decision D3).
+    private var equity: Double {
+        guard let wallet else { return 0 }
+        return PnLEngine.summary(
+            availableCash: wallet.availableCash,
+            initialCapital: wallet.initialCapital,
+            trades: trades.map { TradeFigures($0) }
+        ).equity
+    }
+
+    private var topUpAmount: Double? { DecimalInput.parse(topUpText).flatMap { $0 > 0 ? $0 : nil } }
+    private var resetCapital: Double? { DecimalInput.parse(resetText).flatMap { $0 > 0 ? $0 : nil } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let profile = profiles.first {
+                    RiskSettingsSection(profile: profile, equity: equity)
+                }
+                capitalSection
+                shareExtensionSection
+                aboutSection
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.canvas)
+            .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { isEditing = false }
+                }
+            }
+            .sensoryFeedback(.success, trigger: completedChanges)
+            .confirmationDialog("Reset the virtual portfolio?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
+                if let capital = resetCapital {
+                    Button("Reset to \(INRFormat.currency(Money.roundToPaise(capital)))", role: .destructive) {
+                        reset(to: capital)
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let capital = resetCapital {
+                    Text(resetMessage(capital))
+                }
+            }
+        }
+    }
+
+    // MARK: Sections
+
+    private var capitalSection: some View {
+        Section {
+            if let wallet {
+                LabeledContent("Initial capital (incl. top-ups)") { money(wallet.initialCapital) }
+                LabeledContent("Available cash") { money(wallet.availableCash) }
+                LabeledContent("Virtual equity") { money(equity) }
+            }
+            // Rows with several controls give each button an explicit style; otherwise a Form row is one tap
+            // target and a tap anywhere fires every button in it.
+            HStack(spacing: Theme.Spacing.xs) {
+                Text("Top up")
+                    .frame(minWidth: 96, alignment: .leading)
+                Text("₹")
+                    .foregroundStyle(.secondary)
+                TextField("Amount", text: $topUpText)
+                    .keyboardType(.decimalPad)
+                    .monospacedDigit()
+                    .focused($isEditing)
+                Button("Add", action: topUp)
+                    .buttonStyle(.borderless)
+                    .disabled(topUpAmount == nil)
+            }
+            HStack(spacing: Theme.Spacing.s) {
+                ForEach(Self.topUpPresets, id: \.self) { preset in
+                    Button(SettingsFormat.wholeRupees(preset)) { topUpText = DecimalInput.text(preset) }
+                        .buttonStyle(.bordered)
+                        .monospacedDigit()
+                }
+            }
+            HStack(spacing: Theme.Spacing.xs) {
+                Text("Reset to")
+                    .frame(minWidth: 96, alignment: .leading)
+                Text("₹")
+                    .foregroundStyle(.secondary)
+                TextField("Starting capital", text: $resetText)
+                    .keyboardType(.decimalPad)
+                    .monospacedDigit()
+                    .focused($isEditing)
+                Button("Reset…", role: .destructive) {
+                    isEditing = false
+                    isConfirmingReset = true
+                }
+                .buttonStyle(.borderless)
+                .tint(Theme.loss)
+                .disabled(resetCapital == nil)
+            }
+            if let capitalNotice {
+                Label(capitalNotice, systemImage: "checkmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.profit)
+            }
+            if let capitalError {
+                Label(capitalError, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.loss)
+            }
+        } header: {
+            Text("Virtual capital")
+        } footer: {
+            Text("Top-ups raise initial capital as well as cash, so P&L percentages stay honest. Reset deletes every trade and starts again.")
+        }
+    }
+
+    private var shareExtensionSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("App Group ID")
+                Text(AppGroup.identifier)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            // D10: no App Group entitlement ships in this build. Update this row when the entitlement is added.
+            LabeledContent("Entitlement", value: "Not configured")
+            LabeledContent("Container reachable", value: AppGroup.isContainerReachable ? "Yes" : "No")
+        } header: {
+            Text("Share Extension (future)")
+        } footer: {
+            Text("Reachability is what the system reports for this ID. Trades stay in the app's own storage until a Share Extension migration ships.")
+        }
+    }
+
+    private var aboutSection: some View {
+        Section("About") {
+            Text("Works 100 % offline · No market-data APIs · Simulated paper trades only — not investment advice.")
+                .font(.subheadline)
+            LabeledContent("Version") {
+                Text("\(Self.bundleValue("CFBundleShortVersionString")) (\(Self.bundleValue("CFBundleVersion")))")
+                    .monospacedDigit()
+            }
+        }
+    }
+
+    // MARK: Pieces
+
+    private func money(_ value: Double) -> some View {
+        Text(INRFormat.currency(value))
+            .monospacedDigit()
+    }
+
+    private func resetMessage(_ capital: Double) -> String {
+        let amount = INRFormat.currency(Money.roundToPaise(capital))
+        switch trades.count {
+        case 0: return "There are no trades. Capital will be set to \(amount)."
+        case 1: return "This deletes 1 trade and sets capital to \(amount)."
+        default: return "This deletes all \(trades.count) trades and sets capital to \(amount)."
+        }
+    }
+
+    private static func bundleValue(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "—"
+    }
+
+    // MARK: Actions
+
+    private func topUp() {
+        guard let amount = topUpAmount else { return }
+        isEditing = false
+        do {
+            try TradeLedger(context: modelContext).topUp(amount)
+            capitalError = nil
+            capitalNotice = "Added \(INRFormat.currency(Money.roundToPaise(amount))) to capital and cash."
+            topUpText = ""
+            completedChanges += 1
+        } catch {
+            capitalNotice = nil
+            capitalError = error.localizedDescription
+        }
+    }
+
+    private func reset(to capital: Double) {
+        do {
+            try TradeLedger(context: modelContext).reset(capital: capital)
+            capitalError = nil
+            capitalNotice = "Portfolio reset to \(INRFormat.currency(Money.roundToPaise(capital))) with no trades."
+            completedChanges += 1
+        } catch {
+            capitalNotice = nil
+            capitalError = error.localizedDescription
+        }
+    }
+}
+
+/// Risk steppers bound straight to the `UserRiskProfile` (not cash, so no ledger involved). Each change is saved
+/// immediately, so it persists even if the app is closed before SwiftData's autosave runs.
+private struct RiskSettingsSection: View {
+    @Bindable var profile: UserRiskProfile
+    let equity: Double
+
+    @Environment(\.modelContext) private var modelContext
+    @State private var saveError: String?
+
+    /// `riskPercent × equity / 100`, in paise.
+    private var riskAmount: Double { Money.roundToPaise(profile.riskPercentPerTrade * equity / 100) }
+
+    var body: some View {
+        Section {
+            Stepper(value: $profile.riskPercentPerTrade, in: 0.25...5.0, step: 0.25) {
+                LabeledContent("Risk per trade") {
+                    Text(SettingsFormat.percent(profile.riskPercentPerTrade))
+                        .monospacedDigit()
+                }
+            }
+            Stepper(value: $profile.defaultRRMultiplier, in: 1.0...5.0, step: 0.5) {
+                LabeledContent("Default reward : risk") {
+                    Text("1 : \(SettingsFormat.number(profile.defaultRRMultiplier, digits: 1...1))")
+                        .monospacedDigit()
+                }
+            }
+            Text("≈ \(INRFormat.currency(riskAmount)) at risk per trade at current equity")
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.loss)
+            }
+        } header: {
+            Text("Risk per trade")
+        } footer: {
+            Text("New trades risk this share of current equity, and the target line starts at this reward multiple.")
+        }
+        .onChange(of: profile.riskPercentPerTrade) { save() }
+        .onChange(of: profile.defaultRRMultiplier) { save() }
+    }
+
+    private func save() {
+        do {
+            try modelContext.save()
+            saveError = nil
+        } catch {
+            saveError = "Couldn't save the risk settings: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Unsigned number formats in the fixed `en_IN` locale. `INRFormat` only offers signed percentages;
+/// `TradeActionSheet` and `PortfolioDashboardView` carry similar local helpers — candidates to move into `INRFormat`.
+private enum SettingsFormat {
+    /// Percent units → `1.00%`.
+    static func percent(_ percent: Double) -> String {
+        (percent / 100).formatted(.percent.precision(.fractionLength(2)).locale(INRFormat.locale))
+    }
+
+    static func number(_ value: Double, digits: ClosedRange<Int>) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)).locale(INRFormat.locale))
+    }
+
+    /// `₹10,000` — whole rupees for the top-up preset chips.
+    static func wholeRupees(_ value: Double) -> String {
+        value.formatted(.currency(code: "INR").precision(.fractionLength(0)).locale(INRFormat.locale))
+    }
+}
+
+#Preview {
+    SettingsView()
+        .modelContainer(PreviewSampleData.shared)
+}
