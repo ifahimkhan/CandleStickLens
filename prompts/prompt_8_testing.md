@@ -55,6 +55,7 @@ working inside an existing project. Do not change production behaviour. Make onl
 - Float trap: entry 110.20, SL 110.00, risk ₹1,000 → quantity **5000** (raw-double floor gives 4999).
 - Cash-constrained: same as standard but cash 20,000 → affordableQuantity 382, `isCashConstrained == true`.
 - `init?` returns nil (parameterized): SL == entry, SL > entry, risk % 0, entry 0, NaN entry, negative equity.
+- `Money.snap` (₹0.05 tick): 52.37 → 52.35, 52.38 → 52.40, 3,121.12 → 3,121.10, 3,121.13 → 3,121.15 (computed; avoid exact half-ticks).
 
 ### `PnLEngineTests` (nonisolated, using `TradeFigures` memberwise init)
 - `cashAfterOpening(1,00,000, 833, 52.35)` = 56,392.45; `cashAfterClosing(56,392.45, 833, 54.75)` = 1,01,999.20.

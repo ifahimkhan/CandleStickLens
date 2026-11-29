@@ -264,7 +264,7 @@ Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute 
 |---|------|--------|----------|--------|-----------|
 | 1 | `prompts/prompt_1_architecture.md` | Build settings, skeleton, design system, ₹ formatting | P1 | [x] done | — |
 | 2 | `prompts/prompt_2_storage.md` | SwiftData models, container, seeding | P1 | [x] done | 1 |
-| 3 | `prompts/prompt_3_domain_logic.md` | PositionSizer, PnLEngine, TradeLedger | P1 | [ ] pending | 2 |
+| 3 | `prompts/prompt_3_domain_logic.md` | PositionSizer, PnLEngine, TradeLedger | P1 | [x] done | 2 |
 | 4 | `prompts/prompt_4_vision.md` | Price-axis OCR, calibration, pattern stub | P1 | [ ] pending | 1 |
 | 5 | `prompts/prompt_5_ui_paper_trade.md` | Trade sheet, portfolio, update price | P1 | [ ] pending | 3, 4 |
 | 6 | `prompts/prompt_6_ui_scanner.md` | Scanner + OverlayCanvas | P1 | [ ] pending | 4, 5 |
@@ -289,3 +289,4 @@ Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 
 | 2026-11-29 | Prompt set generated; decisions D1–D15 recorded; toolchain facts verified by scratch build | — |
 | 2026-11-29 | iOS 17.0 + Swift 6 settings; app entry in `App/`; `RootTabView` (3 placeholder tabs); `Theme`, `FlatComponents`, `INRFormat`; `.gitignore`. Prompt-set fix: tab root views own their `NavigationStack` | prompt_1 |
 | 2026-11-29 | SwiftData models (`VirtualWallet`, `UserRiskProfile`, `PaperTrade` + `TradeStatus`, `PriceSnapshot`), `ModelContainerFactory` (`groupContainer: .none`), `DataSeeder`, `AppGroup`, `PreviewSampleData.shared`; app wires container + seeding. Two launches leave 1 wallet (₹1,00,000) + 1 profile (1.0, 2.0) in the real store | prompt_2 |
+| 2026-11-29 | `Money`, `PositionSizer`, `PnLEngine` (+ `TradeFigures`, `PortfolioSummary`, `PatternWinRate`), `TradeDraft`, `TradeLedger` (+ `LedgerError`, `PriceAlert`, save-or-rollback). All reference fixtures matched exactly in a temporary test (deleted) | prompt_3 |
