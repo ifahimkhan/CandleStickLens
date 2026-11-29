@@ -271,7 +271,7 @@ Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute 
 | 5 | `prompts/prompt_5_ui_paper_trade.md` | Trade sheet, portfolio, update price | P1 | [x] done | 3, 4 |
 | 6 | `prompts/prompt_6_ui_scanner.md` | Scanner + OverlayCanvas | P1 | [x] done | 4, 5 |
 | 7 | `prompts/prompt_7_ui_settings.md` | Settings | P2 | [x] done | 3 |
-| 8 | `prompts/prompt_8_testing.md` | Unit tests | P1 | [ ] pending | 3, 4 (6 for geometry tests) |
+| 8 | `prompts/prompt_8_testing.md` | Unit tests | P1 | [x] done | 3, 4 (6 for geometry tests) |
 
 Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 3; 8 can run right after 4
 (skip its geometry file) to lock the math before any UI exists.
@@ -296,3 +296,4 @@ Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 
 | 2026-11-29 | `PortfolioDashboardView`, `TradeActionSheet`, `UpdatePriceSheet`, `TradeRowView`, `DecimalInput` (text-backed number fields); Portfolio tab live. Rendered light/dark in a temporary check (deleted): all figures match | prompt_5 |
 | 2026-11-29 | `OverlayGeometry`, `OverlayCanvas`, `ScannerViewModel`, `ScannerView` (+ `ScannerPreviewChart`); Scanner tab live. Temporary checks (deleted): view-model clamps/linking exact; tall, wide, landscape and calibration renders put lines on the right prices | prompt_6 |
 | 2026-11-29 | `SettingsView` (risk steppers saved immediately, top-up/reset via `TradeLedger`, App Group status, about); `PlaceholderTab` removed — all tabs live. Renders (deleted): settings figures match; 2% risk resizes the trade sheet | prompt_7 |
+| 2026-11-29 | 8 Swift Testing files, 63 tests (sizer, P&L, ledger, price-axis math, `INRFormat`, seeder, preview data, overlay geometry + Scanner lines), green on iOS 26.5 and 18.5. `patternStub` is slow on 26.5 (Core Image setup) | prompt_8 |
