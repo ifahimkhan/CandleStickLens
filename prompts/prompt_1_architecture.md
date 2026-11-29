@@ -58,8 +58,8 @@ a three-tab `RootTabView` with placeholders, and the Flat 2.0 design tokens/comp
 - `enum AppTab: Hashable { case scanner, portfolio, settings }`; `@State private var selection: AppTab = .scanner`.
 - `TabView(selection:)` using `.tabItem { Label(…) }` + `.tag(…)` — no iOS 18 `Tab` API.
   Scanner `viewfinder`, Portfolio `chart.line.uptrend.xyaxis`, Settings `gearshape`.
-- Each tab: `NavigationStack { PlaceholderTab(title:) }` where `private struct PlaceholderTab` renders a
-  `ContentUnavailableView` ("Coming soon") with the tab title as navigation title. Add `#Preview`.
+- Each tab hosts `PlaceholderTab(title:)` directly; `private struct PlaceholderTab` owns its `NavigationStack` and renders
+  a `ContentUnavailableView` ("Coming soon") with the tab title as navigation title. Add `#Preview`.
 
 ### `Core/Design/Theme.swift` — `nonisolated enum Theme`
 - Static colours built from RGB components (no runtime hex parsing): `profit` #10B981 (16,185,129),

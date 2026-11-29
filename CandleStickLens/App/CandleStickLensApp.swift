@@ -11,7 +11,7 @@ import SwiftUI
 struct CandleStickLensApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootTabView()
         }
     }
 }
