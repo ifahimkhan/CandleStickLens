@@ -91,6 +91,7 @@ struct CandleChartView: View {
                 }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }

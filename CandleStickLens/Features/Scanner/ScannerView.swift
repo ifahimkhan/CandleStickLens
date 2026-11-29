@@ -26,7 +26,7 @@ struct ScannerView: View {
                     model.setRRMultiplier(multiplier ?? 2)
                 }
                 .sheet(item: $model.draft) { draft in
-                    TradeActionSheet(draft: draft, onExecuted: { _ in model.reset() })
+                    OrderSheet(draft: draft, onExecuted: { _ in model.reset() })
                 }
         }
     }
@@ -51,7 +51,7 @@ struct ScannerView: View {
             ContentUnavailableView {
                 Label("Scan a chart", systemImage: "viewfinder")
             } description: {
-                Text("Import a Kite or TradingView screenshot. The price axis is read on-device, then you place entry, stop-loss and target.")
+                Text("Import a chart screenshot from your broker or charting app. The price axis is read on-device, then you place entry, stop-loss and target.")
             } actions: {
                 importButton("Import Chart")
             }
@@ -62,8 +62,8 @@ struct ScannerView: View {
         PhotosPicker(selection: $model.pickerItem, matching: .images) {
             Label(title, systemImage: "photo.on.rectangle")
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Theme.target)
+        .buttonStyle(.filled(Theme.accent))
+        .frame(maxWidth: 260)
     }
 
     /// The chart sits outside the scroll view, so dragging a line never fights scrolling. Portrait stacks the chart
@@ -160,18 +160,16 @@ struct ScannerView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.loss)
             }
-            HStack {
+            HStack(spacing: Theme.Spacing.m) {
                 if model.canCancelCalibration {
                     Button("Cancel") { model.cancelCalibration() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.outline(Color.secondary))
                 }
-                Spacer()
                 Button("Apply") {
                     isEditing = false
                     model.applyCalibration()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.target)
+                .buttonStyle(.filled(Theme.accent))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -223,9 +221,10 @@ struct ScannerView: View {
                         Button {
                             model.selectedPattern = tag
                         } label: {
-                            Pill(text: chipText(tag, isSelected: isSelected), tint: isSelected ? Theme.target : .secondary)
+                            Pill(text: chipText(tag, isSelected: isSelected), tint: Theme.accent, isSelected: isSelected)
                         }
                         .buttonStyle(.plain)
+                        .frame(minHeight: Theme.minTouch)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
@@ -240,15 +239,9 @@ struct ScannerView: View {
             isEditing = false
             model.planTrade()
         } label: {
-            Text("Plan Trade")
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: Theme.minTouch)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                        .fill(model.phase == .ready ? Theme.profit : Color.secondary.opacity(0.35))
-                )
+            Label("Plan trade", systemImage: "arrow.up.right")
         }
+        .buttonStyle(.filled(Theme.buy))
         .disabled(model.phase != .ready)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.s)
@@ -287,20 +280,11 @@ struct ScannerView: View {
     }
 
     private func priceField(_ placeholder: String, text: Binding<String>) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Text("₹")
-                .foregroundStyle(.secondary)
-            TextField(placeholder, text: text)
+        LabeledField(label: placeholder, prefix: "₹") {
+            TextField("0.00", text: text)
                 .keyboardType(.decimalPad)
-                .monospacedDigit()
                 .focused($isEditing)
         }
-        .padding(.horizontal, Theme.Spacing.m)
-        .frame(minHeight: Theme.minTouch)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: Theme.borderWidth)
-        )
     }
 
     private func chipText(_ tag: PatternTag, isSelected: Bool) -> String {
@@ -316,7 +300,7 @@ struct ScannerView: View {
 }
 
 /// Synthetic chart screenshots for previews and checks. Axis labels sit at known prices (₹1,240 … ₹1,200 at unitY
-/// 0.10 … 0.70), so the overlay's lines can be checked against them in a tall (Kite-like) and a wide
+/// 0.10 … 0.70), so the overlay's lines can be checked against them in a tall (phone-app-like) and a wide
 /// (TradingView-like) shape.
 enum ScannerPreviewChart {
     static let ticks = [
@@ -388,7 +372,7 @@ enum ScannerPreviewChart {
     }
 }
 
-#Preview("Tall · Kite-like") {
+#Preview("Tall · phone screenshot") {
     ScannerView(model: ScannerPreviewChart.model(size: ScannerPreviewChart.tallSize))
         .modelContainer(PreviewSampleData.shared)
 }

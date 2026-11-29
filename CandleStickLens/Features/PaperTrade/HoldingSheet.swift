@@ -3,9 +3,10 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// Records a new LTP for an open trade — typed, or picked from prices read off a screenshot — warns when it crosses
-/// a stop-loss or target that is set (D17), and closes the trade. Every change goes through `TradeLedger`.
-struct UpdatePriceSheet: View {
+/// One open holding: position figures, levels, daily chart, a manual LTP (typed, or picked from prices read off a
+/// screenshot — never applied by itself) with stop-loss / target warnings (D17), and the price log. **Exit** opens
+/// the sell window and **Add** the buy window. Every change goes through `TradeLedger`.
+struct HoldingSheet: View {
     let trade: PaperTrade
 
     @Environment(\.modelContext) private var modelContext
@@ -13,23 +14,22 @@ struct UpdatePriceSheet: View {
     @Environment(MarketStore.self) private var market: MarketStore?
 
     @State private var ltpText: String
-    @State private var exitText: String
     @State private var pickerItem: PhotosPickerItem?
     @State private var isReadingScreenshot = false
     @State private var candidates: [Double] = []
     @State private var screenshotMessage: String?
     @State private var crossing: Crossing?
     @State private var isShowingCrossing = false
-    @State private var isConfirmingClose = false
     @State private var errorMessage: String?
     @State private var thumbnail: UIImage?
     @State private var saves = 0
+    @State private var exitRequest: ExitRequest?
+    @State private var addDraft: TradeDraft?
     @FocusState private var isEditing: Bool
 
     init(trade: PaperTrade) {
         self.trade = trade
         _ltpText = State(initialValue: DecimalInput.text(trade.currentPrice))
-        _exitText = State(initialValue: DecimalInput.text(trade.currentPrice))
     }
 
     private struct Crossing {
@@ -37,13 +37,20 @@ struct UpdatePriceSheet: View {
         let price: Double
     }
 
+    /// Opens the exit window, optionally at a given price.
+    private struct ExitRequest: Identifiable {
+        let id = UUID()
+        let price: Double?
+    }
+
     // MARK: Derived values
 
     private var ltp: Double? { DecimalInput.parse(ltpText).flatMap { $0 > 0 ? $0 : nil } }
-    private var exitPrice: Double? { DecimalInput.parse(exitText).flatMap { $0 > 0 ? $0 : nil } }
     private var figures: TradeFigures { TradeFigures(trade) }
     private var unrealized: Double { PnLEngine.unrealizedPnL(figures) ?? 0 }
     private var unrealizedPercent: Double { PnLEngine.unrealizedPercent(figures) ?? 0 }
+    private var invested: Double { PositionSizer.capitalRequired(quantity: trade.quantity, price: trade.entryPrice) }
+    private var current: Double { PositionSizer.capitalRequired(quantity: trade.quantity, price: trade.currentPrice) }
     private var recentHistory: [PriceSnapshot] { Array(trade.sortedHistory.suffix(10).reversed()) }
     /// Synced daily bars for this symbol (D16); empty when the market data doesn't cover it.
     private var chartBars: [DailyBar] { market?.recentBars(for: trade.symbol, limit: 90) ?? [] }
@@ -54,20 +61,6 @@ struct UpdatePriceSheet: View {
         if let stopLoss = trade.stopLoss { levels.append(ChartLevel(title: "SL", price: stopLoss, color: Theme.loss)) }
         if let target = trade.targetPrice { levels.append(ChartLevel(title: "Target", price: target, color: Theme.target)) }
         return levels
-    }
-
-    /// Realized P&L if the trade were closed at `exitPrice`.
-    private var closePreview: Double? {
-        guard let exitPrice else { return nil }
-        let closed = TradeFigures(
-            patternType: trade.patternType,
-            status: PnLEngine.closingStatus(entryPrice: trade.entryPrice, exitPrice: exitPrice),
-            entryPrice: trade.entryPrice,
-            currentPrice: exitPrice,
-            quantity: trade.quantity,
-            exitPrice: exitPrice
-        )
-        return PnLEngine.realizedPnL(closed)
     }
 
     private var crossingTitle: String {
@@ -83,14 +76,14 @@ struct UpdatePriceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    headerCard
-                    if !chartBars.isEmpty { chartCard }
-                    updateCard
-                    closeCard
-                    if !recentHistory.isEmpty { historyCard }
+                VStack(alignment: .leading, spacing: 0) {
+                    summary
+                    actions
+                    if !chartBars.isEmpty { section("Daily chart") { chartContent } }
+                    section("Update price") { updateContent }
+                    if !recentHistory.isEmpty { section("Price log") { historyContent } }
+                    if let thumbnail { section("Chart screenshot") { screenshot(thumbnail) } }
                 }
-                .padding(Theme.Spacing.l)
             }
             .background(Theme.canvas)
             .scrollDismissesKeyboard(.interactively)
@@ -110,105 +103,114 @@ struct UpdatePriceSheet: View {
             .task(id: pickerItem) { await readScreenshot() }
             .sensoryFeedback(.success, trigger: saves)
             .alert(crossingTitle, isPresented: $isShowingCrossing, presenting: crossing) { crossing in
-                Button("Close at \(INRFormat.currency(crossing.price))", role: .destructive) {
-                    close(at: crossing.price)
+                Button("Exit at \(INRFormat.currency(crossing.price))") {
+                    exitRequest = ExitRequest(price: crossing.price)
                 }
                 Button("Keep Open", role: .cancel) {}
             } message: { crossing in
                 Text(crossingMessage(crossing))
             }
-            .confirmationDialog("Close \(trade.symbol)?", isPresented: $isConfirmingClose, titleVisibility: .visible) {
-                if let exitPrice {
-                    Button("Close at \(INRFormat.currency(exitPrice))", role: .destructive) { close(at: exitPrice) }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                if let closePreview {
-                    Text("Realized P&L \(INRFormat.signedCurrency(closePreview)).")
-                }
+            .sheet(item: $exitRequest) { request in
+                ExitOrderSheet(trade: trade, price: request.price, onExited: { dismiss() })
+            }
+            .sheet(item: $addDraft) { draft in
+                OrderSheet(draft: draft)
             }
         }
     }
 
-    private var headerCard: some View {
+    private var summary: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(trade.symbol)
-                        .font(.title3.weight(.semibold))
-                    Text("\(trade.patternType) · \(INRFormat.quantity(trade.quantity)) shares")
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Text(trade.symbol)
+                            .font(.title3.weight(.semibold))
+                        Badge(text: "NSE")
+                    }
+                    Text("\(trade.patternType) · CNC")
                         .font(.caption)
-                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
-                    Text("LTP \(INRFormat.currency(trade.currentPrice))")
-                        .font(.headline)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(INRFormat.signedCurrency(unrealized))
+                        .font(.title3.weight(.semibold))
                         .monospacedDigit()
-                    Text("\(INRFormat.signedCurrency(unrealized)) (\(INRFormat.signedPercent(unrealizedPercent)))")
-                        .font(.subheadline)
+                        .foregroundStyle(Theme.pnlColor(unrealized))
+                    Text(INRFormat.signedPercent(unrealizedPercent))
+                        .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(Theme.pnlColor(unrealized))
                 }
             }
-            HStack {
-                level("Entry", trade.entryPrice, tint: Theme.profit)
-                Spacer()
-                level("Stop-loss", trade.stopLoss, tint: Theme.loss)
-                Spacer()
-                level("Target", trade.targetPrice, tint: Theme.target)
-            }
-            if let thumbnail {
-                Image(uiImage: thumbnail)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 180)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Theme.border, lineWidth: Theme.borderWidth)
-                    )
-                    .accessibilityLabel("Chart screenshot")
+            Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.l, verticalSpacing: Theme.Spacing.s) {
+                GridRow {
+                    figure("Qty.", INRFormat.quantity(trade.quantity))
+                    figure("Avg. price", INRFormat.currency(trade.entryPrice))
+                    figure("LTP", INRFormat.currency(trade.currentPrice))
+                }
+                GridRow {
+                    figure("Invested", INRFormat.currency(invested))
+                    figure("Current", INRFormat.currency(current))
+                    figure("Bought", trade.entryDate.formatted(.dateTime.day().month(.abbreviated)))
+                }
+                GridRow {
+                    figure("Stop-loss", trade.stopLoss.map(INRFormat.currency) ?? "—", tint: Theme.loss)
+                    figure("Target", trade.targetPrice.map(INRFormat.currency) ?? "—", tint: Theme.target)
+                    Color.clear.frame(height: 0)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .flatCard()
+        .padding(Theme.Spacing.l)
     }
 
-    private var chartCard: some View {
+    private var actions: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Button("EXIT") { exitRequest = ExitRequest(price: nil) }
+                .buttonStyle(.filled(Theme.sell))
+            Button("ADD") {
+                let price = market?.quote(for: trade.symbol)?.close ?? trade.currentPrice
+                addDraft = TradeDraft(symbol: trade.symbol, patternType: trade.patternType, entryPrice: price,
+                                      notes: "Added to \(trade.symbol)")
+            }
+            .buttonStyle(.filled(Theme.buy))
+        }
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.bottom, Theme.Spacing.l)
+    }
+
+    private var chartContent: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Daily chart")
-                    .font(.headline)
-                Spacer()
-                if let quote = market?.quote(for: trade.symbol) {
-                    Text("Close \(MarketCalendar.text(quote.date)) · \(INRFormat.currency(quote.close))")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
+            if let quote = market?.quote(for: trade.symbol) {
+                Text("Close \(MarketCalendar.text(quote.date)) · \(INRFormat.currency(quote.close))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
             }
             CandleChartView(bars: chartBars, levels: chartLevels)
                 .frame(height: 220)
         }
-        .flatCard()
     }
 
-    private var updateCard: some View {
+    private var updateContent: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Update LTP")
-                .font(.headline)
-            HStack(spacing: Theme.Spacing.s) {
-                priceInput("Latest traded price", text: $ltpText)
-                Button("Save LTP", action: saveLTP)
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.target)
+            HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
+                LabeledField(label: "Latest traded price", prefix: "₹", isFocused: isEditing) {
+                    TextField("0.00", text: $ltpText)
+                        .keyboardType(.decimalPad)
+                        .focused($isEditing)
+                }
+                Button("Save", action: saveLTP)
+                    .buttonStyle(.outline(fullWidth: false))
                     .disabled(ltp == nil)
             }
             PhotosPicker(selection: $pickerItem, matching: .images) {
-                Label("Import Screenshot", systemImage: "photo.on.rectangle")
+                Label("Read price from a screenshot", systemImage: "photo.on.rectangle")
+                    .font(.subheadline)
+                    .frame(minHeight: Theme.minTouch)
             }
+            .tint(Theme.accent)
             if isReadingScreenshot {
                 ProgressView("Reading prices…")
             }
@@ -222,10 +224,11 @@ struct UpdatePriceSheet: View {
                             Button {
                                 ltpText = DecimalInput.text(price)
                             } label: {
-                                Pill(text: INRFormat.currency(price), tint: Theme.target)
+                                Pill(text: INRFormat.currency(price), tint: Theme.accent)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Fills the LTP field")
+                            .frame(minHeight: Theme.minTouch)
+                            .accessibilityHint("Fills the price field")
                         }
                     }
                 }
@@ -241,50 +244,10 @@ struct UpdatePriceSheet: View {
                     .foregroundStyle(Theme.loss)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .flatCard()
     }
 
-    private var closeCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Close trade")
-                .font(.headline)
-            priceInput("Exit price", text: $exitText)
-            if let closePreview {
-                HStack {
-                    Text("Realized P&L")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(INRFormat.signedCurrency(closePreview))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.pnlColor(closePreview))
-                }
-                .font(.subheadline)
-            }
-            Button {
-                isEditing = false
-                isConfirmingClose = true
-            } label: {
-                Text(exitPrice.map { "Close Trade at \(INRFormat.currency($0))" } ?? "Close Trade")
-                    .font(.headline)
-                    .monospacedDigit()
-                    .foregroundStyle(exitPrice == nil ? Color.secondary : Theme.loss)
-                    .frame(maxWidth: .infinity, minHeight: Theme.minTouch)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                            .strokeBorder(exitPrice == nil ? Theme.border : Theme.loss, lineWidth: 1.5)
-                    )
-            }
-            .disabled(exitPrice == nil)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .flatCard()
-    }
-
-    private var historyCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Price history")
-                .font(.headline)
+    private var historyContent: some View {
+        VStack(spacing: 0) {
             ForEach(recentHistory) { snapshot in
                 HStack {
                     Text(snapshot.timestamp, format: .dateTime.day().month(.abbreviated).hour().minute())
@@ -294,44 +257,51 @@ struct UpdatePriceSheet: View {
                         .monospacedDigit()
                 }
                 .font(.subheadline)
+                .frame(minHeight: 36)
+                Divider()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .flatCard()
     }
 
     // MARK: Pieces
 
-    /// A level column; "—" when the level is not set (D17).
-    private func level(_ title: String, _ price: Double?, tint: Color) -> some View {
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            content()
+        }
+        .padding(Theme.Spacing.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func figure(_ title: String, _ value: String, tint: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(tint)
-            Text(price.map(INRFormat.currency) ?? "—")
+                .foregroundStyle(tint ?? .secondary)
+            Text(value)
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(price == nil ? .secondary : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundStyle(value == "—" ? .secondary : .primary)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(price.map { "\(title) \(INRFormat.currency($0))" } ?? "\(title) not set")
     }
 
-    private func priceInput(_ placeholder: String, text: Binding<String>) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Text("₹")
-                .foregroundStyle(.secondary)
-            TextField(placeholder, text: text)
-                .keyboardType(.decimalPad)
-                .monospacedDigit()
-                .focused($isEditing)
-        }
-        .padding(.horizontal, Theme.Spacing.m)
-        .frame(minHeight: Theme.minTouch)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: Theme.borderWidth)
-        )
+    private func screenshot(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: 220)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .strokeBorder(Theme.border, lineWidth: Theme.borderWidth)
+            )
+            .accessibilityLabel("Chart screenshot")
     }
 
     private func crossingMessage(_ crossing: Crossing) -> String {
@@ -353,20 +323,10 @@ struct UpdatePriceSheet: View {
             errorMessage = nil
             saves += 1
             ltpText = DecimalInput.text(trade.currentPrice)
-            exitText = DecimalInput.text(trade.currentPrice)
             if let alert {
                 crossing = Crossing(alert: alert, price: trade.currentPrice)
                 isShowingCrossing = true
             }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func close(at price: Double) {
-        do {
-            try TradeLedger(context: modelContext).close(trade, at: price)
-            dismiss()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -396,7 +356,7 @@ struct UpdatePriceSheet: View {
 }
 
 #Preview {
-    UpdatePriceSheet(trade: PreviewSampleData.sampleOpenTrade)
+    HoldingSheet(trade: PreviewSampleData.sampleOpenTrade)
         .environment(MarketStore.preview)
         .modelContainer(PreviewSampleData.shared)
 }

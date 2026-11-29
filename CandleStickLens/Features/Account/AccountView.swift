@@ -1,10 +1,10 @@
 import SwiftData
 import SwiftUI
 
-/// Settings tab: risk per trade and default reward : risk, the amount per stock for trades without a stop-loss,
-/// market-data sync, virtual capital top-up and reset (through `TradeLedger`), the App Group prepared for a future
-/// Share Extension, and the paper-trading disclaimer.
-struct SettingsView: View {
+/// Account tab (D21, formerly Settings): the paper account header, funds (top-up and reset through `TradeLedger`),
+/// risk per trade and default reward : risk, the amount per stock for trades without a stop-loss, market-data sync,
+/// the App Group prepared for a future Share Extension, and the paper-trading disclaimer.
+struct AccountView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserRiskProfile]
     @Query private var wallets: [VirtualWallet]
@@ -38,18 +38,20 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                accountHeader
+                capitalSection
                 if let profile = profiles.first {
                     RiskSettingsSection(profile: profile, equity: equity)
                     AmountSettingsSection(profile: profile, isEditing: $isEditing)
                 }
                 MarketDataSection()
-                capitalSection
                 shareExtensionSection
                 aboutSection
             }
             .scrollContentBackground(.hidden)
             .background(Theme.canvas)
-            .navigationTitle("Settings")
+            .tint(Theme.accent)
+            .navigationTitle("Account")
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -73,6 +75,37 @@ struct SettingsView: View {
     }
 
     // MARK: Sections
+
+    private var accountHeader: some View {
+        Section {
+            HStack(spacing: Theme.Spacing.m) {
+                Text("PT")
+                    .font(.headline)
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(Theme.accent.opacity(0.12)))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Paper trading")
+                        .font(.headline)
+                    Text("Virtual account")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let wallet {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Available")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        money(wallet.availableCash)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+            }
+            .padding(.vertical, Theme.Spacing.xs)
+        }
+    }
 
     private var capitalSection: some View {
         Section {
@@ -100,6 +133,7 @@ struct SettingsView: View {
                 ForEach(Self.topUpPresets, id: \.self) { preset in
                     Button(SettingsFormat.wholeRupees(preset)) { topUpText = DecimalInput.text(preset) }
                         .buttonStyle(.bordered)
+                        .tint(Theme.accent)
                         .monospacedDigit()
                 }
             }
@@ -131,7 +165,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.loss)
             }
         } header: {
-            Text("Virtual capital")
+            Text("Funds")
         } footer: {
             Text("Top-ups raise initial capital as well as cash, so P&L percentages stay honest. Reset deletes every trade and starts again.")
         }
@@ -393,7 +427,7 @@ private struct MarketDataSection: View {
 }
 
 /// Unsigned number formats in the fixed `en_IN` locale. `INRFormat` only offers signed percentages;
-/// `TradeActionSheet` and `PortfolioDashboardView` carry similar local helpers — candidates to move into `INRFormat`.
+/// `OrderSheet` and `PortfolioView` carry similar local helpers — candidates to move into `INRFormat`.
 private enum SettingsFormat {
     /// Percent units → `1.00%`.
     static func percent(_ percent: Double) -> String {
@@ -411,7 +445,7 @@ private enum SettingsFormat {
 }
 
 #Preview {
-    SettingsView()
+    AccountView()
         .environment(MarketStore.preview)
         .modelContainer(PreviewSampleData.shared)
 }

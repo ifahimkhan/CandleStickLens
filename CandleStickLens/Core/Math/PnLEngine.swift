@@ -52,6 +52,10 @@ nonisolated struct PortfolioSummary: Sendable, Equatable {
     var totalPnL: Double
     var openCount: Int
     var closedCount: Int
+    /// What the open positions cost: Σ quantity × entry, in paise ("Invested").
+    var openCost: Double = 0
+    /// The open positions at their current prices: Σ quantity × LTP, in paise ("Current").
+    var marketValue: Double = 0
 }
 
 /// Win rate of the closed trades tagged with one pattern.
@@ -125,7 +129,9 @@ nonisolated enum PnLEngine {
             unrealizedPercentOfCost: openCost > 0 ? unrealized / openCost * 100 : 0,
             totalPnL: Money.roundToPaise(equity - initialCapital),
             openCount: open.count,
-            closedCount: closed.count
+            closedCount: closed.count,
+            openCost: Money.roundToPaise(openCost),
+            marketValue: Money.roundToPaise(marketValue)
         )
     }
 

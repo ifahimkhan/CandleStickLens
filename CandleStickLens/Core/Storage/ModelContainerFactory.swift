@@ -8,6 +8,7 @@ enum ModelContainerFactory {
         UserRiskProfile.self,
         PaperTrade.self,
         PriceSnapshot.self,
+        WatchlistItem.self,
     ])
 
     /// Creates the container. Pass `inMemory: true` for tests and previews.

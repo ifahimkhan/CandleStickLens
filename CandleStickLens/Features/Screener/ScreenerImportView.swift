@@ -84,7 +84,7 @@ struct ScreenerImportView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.canvas)
-            .navigationTitle("Screener Import")
+            .navigationTitle("Basket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: results == nil ? .cancellationAction : .confirmationAction) {
@@ -173,8 +173,11 @@ struct ScreenerImportView: View {
                     .foregroundStyle(isSelected ? Theme.profit : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xs) {
+                        if isSelected {
+                            Badge(text: "Buy", tint: Theme.buy)
+                        }
                         Text(row.symbol)
-                            .font(.headline)
+                            .font(.subheadline.weight(.medium))
                         if heldSymbols.contains(row.symbol) {
                             Text("Already held")
                                 .font(.caption2.weight(.semibold))
@@ -240,21 +243,39 @@ struct ScreenerImportView: View {
     }
 
     private var buyButton: some View {
+        let plan = plan
         let count = plan.buyableCount
-        return Button(action: buySelected) {
-            Text(count == 0 ? "Buy Selected" : "Buy \(count) Selected")
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: Theme.minTouch)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                        .fill(count > 0 ? Theme.profit : Color.secondary.opacity(0.35))
-                )
+        return VStack(spacing: Theme.Spacing.m) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Required")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(INRFormat.currency(plan.totalCost))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Available")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(INRFormat.currency(availableCash))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+            }
+            SwipeToConfirm(
+                title: count == 0 ? "Select stocks to buy" : "Swipe to buy \(count) stock\(count == 1 ? "" : "s")",
+                tint: Theme.buy,
+                isEnabled: count > 0,
+                action: buySelected
+            )
         }
-        .disabled(count == 0)
         .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, Theme.Spacing.m)
         .background(Theme.canvas)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func resultsList(_ results: [BuyResult]) -> some View {
