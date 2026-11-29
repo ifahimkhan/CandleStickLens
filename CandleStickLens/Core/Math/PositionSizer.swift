@@ -1,6 +1,7 @@
 import Foundation
 
-/// Risk-based position sizing for a long trade (decisions D1, D3, D4). Pure and deterministic.
+/// Risk-based position sizing for a long trade (decisions D1, D3, D4), plus fixed-amount sizing for trades without
+/// a stop-loss (D18). Pure and deterministic.
 ///
 /// Formulas follow CLAUDE.md → Domain Math. Amounts are rounded to paise *before* dividing: on raw doubles
 /// `1000 / (110.20 − 110.00)` floors to 4999 shares instead of 5000.
@@ -84,6 +85,29 @@ nonisolated struct PositionSizer: Sendable, Equatable {
     static func rewardToRisk(entry: Double, stopLoss: Double, target: Double) -> Double? {
         guard [entry, stopLoss, target].allSatisfy(\.isFinite), stopLoss < entry, entry < target else { return nil }
         return (target - entry) / (entry - stopLoss)
+    }
+
+    // MARK: Fixed-amount sizing (no stop-loss, D18)
+
+    /// Whole shares that `amount` buys at `price`: `floor(paise(amount) / paise(price) + 1e-9)`.
+    /// 0 for non-finite or non-positive inputs. ₹10,000 at ₹1,047 → 9.
+    static func shares(forAmount amount: Double, price: Double) -> Int {
+        guard amount.isFinite, price.isFinite, amount > 0, price > 0 else { return 0 }
+        let price = Money.roundToPaise(price)
+        guard price > 0 else { return 0 }
+        return wholeShares(Money.roundToPaise(amount) / price) ?? 0
+    }
+
+    /// `shares(forAmount:price:)` capped by what `availableCash` buys at `price` (D4). 0 means not even one share
+    /// can be bought.
+    static func quantity(forAmount amount: Double, price: Double, availableCash: Double) -> Int {
+        guard availableCash.isFinite, availableCash > 0 else { return 0 }
+        return min(shares(forAmount: amount, price: price), shares(forAmount: availableCash, price: price))
+    }
+
+    /// Capital needed for `quantity` shares at `price`, in paise — the amount `TradeLedger.open` deducts.
+    static func capitalRequired(quantity: Int, price: Double) -> Double {
+        Money.roundToPaise(Double(quantity) * Money.roundToPaise(price))
     }
 
     /// `floor(value + 1e-9)` as a share count; `nil` for non-finite, negative or absurdly large values.

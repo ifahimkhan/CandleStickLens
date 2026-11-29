@@ -23,8 +23,9 @@ final class PaperTrade {
     var symbol: String
     var patternType: String
     var entryPrice: Double
-    var stopLoss: Double
-    var targetPrice: Double
+    /// Optional (D17): screener buys and plain paper buys have no levels. Alerts fire only for levels that are set.
+    var stopLoss: Double?
+    var targetPrice: Double?
     var currentPrice: Double
     var quantity: Int
     /// Persisted `TradeStatus.rawValue`. In `#Predicate`, compare this to a captured local constant —
@@ -42,8 +43,8 @@ final class PaperTrade {
         symbol: String,
         patternType: String,
         entryPrice: Double,
-        stopLoss: Double,
-        targetPrice: Double,
+        stopLoss: Double? = nil,
+        targetPrice: Double? = nil,
         quantity: Int,
         notes: String = "",
         chartImageData: Data? = nil,

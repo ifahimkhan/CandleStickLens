@@ -1,14 +1,15 @@
 import Foundation
 
-/// The Scanner → TradeActionSheet hand-off. `patternType` is a `PatternTag` raw value, kept as a `String`
-/// so the trading layer never depends on the Vision layer.
+/// The hand-off from the Scanner, the Market tab and screener imports to `TradeLedger`. `patternType` is a
+/// `PatternTag` raw value or a screener's pattern name, kept as a `String` so the trading layer never depends on
+/// the Vision layer. Stop-loss and target are optional (D17).
 nonisolated struct TradeDraft: Identifiable, Sendable, Equatable {
     var id: UUID
     var symbol: String
     var patternType: String
     var entryPrice: Double
-    var stopLoss: Double
-    var targetPrice: Double
+    var stopLoss: Double?
+    var targetPrice: Double?
     var quantity: Int
     var notes: String
     var chartImageData: Data?
@@ -18,8 +19,8 @@ nonisolated struct TradeDraft: Identifiable, Sendable, Equatable {
         symbol: String = "",
         patternType: String,
         entryPrice: Double,
-        stopLoss: Double,
-        targetPrice: Double,
+        stopLoss: Double? = nil,
+        targetPrice: Double? = nil,
         quantity: Int = 0,
         notes: String = "",
         chartImageData: Data? = nil

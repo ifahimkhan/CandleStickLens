@@ -4,12 +4,13 @@ import SwiftUI
 import UIKit
 
 /// Records a new LTP for an open trade — typed, or picked from prices read off a screenshot — warns when it crosses
-/// the stop-loss or target, and closes the trade. Every change goes through `TradeLedger`.
+/// a stop-loss or target that is set (D17), and closes the trade. Every change goes through `TradeLedger`.
 struct UpdatePriceSheet: View {
     let trade: PaperTrade
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(MarketStore.self) private var market: MarketStore?
 
     @State private var ltpText: String
     @State private var exitText: String
@@ -44,6 +45,16 @@ struct UpdatePriceSheet: View {
     private var unrealized: Double { PnLEngine.unrealizedPnL(figures) ?? 0 }
     private var unrealizedPercent: Double { PnLEngine.unrealizedPercent(figures) ?? 0 }
     private var recentHistory: [PriceSnapshot] { Array(trade.sortedHistory.suffix(10).reversed()) }
+    /// Synced daily bars for this symbol (D16); empty when the market data doesn't cover it.
+    private var chartBars: [DailyBar] { market?.recentBars(for: trade.symbol, limit: 90) ?? [] }
+
+    /// Entry plus the levels that are set (D17).
+    private var chartLevels: [ChartLevel] {
+        var levels = [ChartLevel(title: "Entry", price: trade.entryPrice, color: Theme.profit)]
+        if let stopLoss = trade.stopLoss { levels.append(ChartLevel(title: "SL", price: stopLoss, color: Theme.loss)) }
+        if let target = trade.targetPrice { levels.append(ChartLevel(title: "Target", price: target, color: Theme.target)) }
+        return levels
+    }
 
     /// Realized P&L if the trade were closed at `exitPrice`.
     private var closePreview: Double? {
@@ -74,6 +85,7 @@ struct UpdatePriceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     headerCard
+                    if !chartBars.isEmpty { chartCard }
                     updateCard
                     closeCard
                     if !recentHistory.isEmpty { historyCard }
@@ -161,6 +173,25 @@ struct UpdatePriceSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .flatCard()
+    }
+
+    private var chartCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Daily chart")
+                    .font(.headline)
+                Spacer()
+                if let quote = market?.quote(for: trade.symbol) {
+                    Text("Close \(MarketCalendar.text(quote.date)) · \(INRFormat.currency(quote.close))")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            CandleChartView(bars: chartBars, levels: chartLevels)
+                .frame(height: 220)
+        }
         .flatCard()
     }
 
@@ -271,15 +302,19 @@ struct UpdatePriceSheet: View {
 
     // MARK: Pieces
 
-    private func level(_ title: String, _ price: Double, tint: Color) -> some View {
+    /// A level column; "—" when the level is not set (D17).
+    private func level(_ title: String, _ price: Double?, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(tint)
-            Text(INRFormat.currency(price))
+            Text(price.map(INRFormat.currency) ?? "—")
                 .font(.subheadline)
                 .monospacedDigit()
+                .foregroundStyle(price == nil ? .secondary : .primary)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(price.map { "\(title) \(INRFormat.currency($0))" } ?? "\(title) not set")
     }
 
     private func priceInput(_ placeholder: String, text: Binding<String>) -> some View {
@@ -302,9 +337,9 @@ struct UpdatePriceSheet: View {
     private func crossingMessage(_ crossing: Crossing) -> String {
         switch crossing.alert {
         case .stopLossHit:
-            "LTP \(INRFormat.currency(crossing.price)) crossed SL \(INRFormat.currency(trade.stopLoss))."
+            "LTP \(INRFormat.currency(crossing.price)) crossed SL \(trade.stopLoss.map(INRFormat.currency) ?? "—")."
         case .targetHit:
-            "LTP \(INRFormat.currency(crossing.price)) crossed target \(INRFormat.currency(trade.targetPrice))."
+            "LTP \(INRFormat.currency(crossing.price)) crossed target \(trade.targetPrice.map(INRFormat.currency) ?? "—")."
         }
     }
 
@@ -362,5 +397,6 @@ struct UpdatePriceSheet: View {
 
 #Preview {
     UpdatePriceSheet(trade: PreviewSampleData.sampleOpenTrade)
+        .environment(MarketStore.preview)
         .modelContainer(PreviewSampleData.shared)
 }

@@ -9,6 +9,9 @@ enum DataSeeder {
     static let defaultRiskPercent: Double = 1.0
     /// 1:2 reward-to-risk target.
     static let defaultRRMultiplier: Double = 2.0
+    /// ₹10,000 per stock for trades without a stop-loss (D18). Not seeded: `UserRiskProfile.amountPerTrade` stays
+    /// `nil` until the user changes it, and `nil` reads as this value.
+    nonisolated static let defaultAmountPerTrade: Double = 10_000
 
     /// Inserts a `VirtualWallet` and a `UserRiskProfile` only when none exists — each checked independently —
     /// and saves only if something was inserted.

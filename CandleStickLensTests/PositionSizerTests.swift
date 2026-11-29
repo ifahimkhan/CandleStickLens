@@ -68,6 +68,26 @@ struct PositionSizerTests {
         ) == nil)
     }
 
+    @Test("Fixed-amount sizing without a stop-loss (D18): ₹10,000 at ₹1,047 buys 9 shares for ₹9,423")
+    func amountSizing() {
+        #expect(PositionSizer.shares(forAmount: 10_000, price: 1_047) == 9)
+        #expect(PositionSizer.quantity(forAmount: 10_000, price: 1_047, availableCash: 100_000) == 9)
+        #expect(Money.isApproximatelyEqual(PositionSizer.capitalRequired(quantity: 9, price: 1_047), 9_423))
+        #expect(PositionSizer.shares(forAmount: 1_000, price: 110.20 - 110.00) == 5_000, "paise rounding first")
+    }
+
+    @Test("Fixed-amount sizing is capped by cash and is 0 when nothing can be bought")
+    func amountSizingLimits() {
+        #expect(PositionSizer.quantity(forAmount: 10_000, price: 1_047, availableCash: 5_000) == 4)
+        #expect(PositionSizer.quantity(forAmount: 10_000, price: 1_047, availableCash: 9_423) == 9, "exact cash")
+        #expect(PositionSizer.quantity(forAmount: 1_000, price: 1_047, availableCash: 100_000) == 0)
+        #expect(PositionSizer.quantity(forAmount: 10_000, price: 1_047, availableCash: 0) == 0)
+        #expect(PositionSizer.shares(forAmount: 0, price: 1_047) == 0)
+        #expect(PositionSizer.shares(forAmount: 10_000, price: -5) == 0)
+        #expect(PositionSizer.shares(forAmount: .nan, price: 1_047) == 0)
+        #expect(PositionSizer.shares(forAmount: 10_000, price: .infinity) == 0)
+    }
+
     @Test("Money.snap rounds to the ₹0.05 tick", arguments: [
         (52.37, 52.35), (52.38, 52.40), (3_121.12, 3_121.10), (3_121.13, 3_121.15),
     ])
