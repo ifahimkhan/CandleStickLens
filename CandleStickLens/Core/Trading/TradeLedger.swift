@@ -37,10 +37,42 @@ nonisolated enum LedgerError: LocalizedError, Equatable {
     }
 }
 
-/// Raised when a recorded LTP crosses one of the trade's levels.
+/// Raised when a recorded price crosses one of the trade's levels.
 nonisolated enum PriceAlert: Equatable, Sendable {
     case stopLossHit
     case targetHit
+
+    /// Checks one price range against the levels that are set (D17): `low ≤ stop-loss` → `.stopLossHit`,
+    /// `high ≥ target` → `.targetHit`. A manual LTP passes the same price as `low` and `high`; a daily bar passes
+    /// its own low and high. When one bar spans both levels the order inside the bar is unknown, so the worse
+    /// case — the stop-loss — is reported.
+    static func evaluate(low: Double, high: Double, stopLoss: Double?, target: Double?) -> PriceAlert? {
+        if let stopLoss, low <= stopLoss { return .stopLossHit }
+        if let target, high >= target { return .targetHit }
+        return nil
+    }
+}
+
+/// One price to record for an open trade: a manual LTP (`low == high == price`) or a daily bar's close with the
+/// bar's range.
+nonisolated struct PriceObservation: Sendable, Equatable {
+    var price: Double
+    var low: Double
+    var high: Double
+    var timestamp: Date
+
+    init(price: Double, low: Double? = nil, high: Double? = nil, timestamp: Date) {
+        self.price = price
+        self.low = low ?? price
+        self.high = high ?? price
+        self.timestamp = timestamp
+    }
+}
+
+/// The first level crossing found while recording observations, with the observation that crossed.
+nonisolated struct PriceCrossing: Sendable, Equatable {
+    var alert: PriceAlert
+    var observation: PriceObservation
 }
 
 /// The only code that changes `VirtualWallet` cash or capital, or a trade's lifecycle (status, exit, history).
@@ -64,18 +96,28 @@ struct TradeLedger {
         return profile
     }
 
-    /// Opens a long paper trade and deducts `quantity × entry` from available cash.
+    /// Long-only levels (D1, D17): entry above zero; a stop-loss, when set, above zero and below entry; a target,
+    /// when set, above entry. Pass paise-rounded prices.
+    nonisolated static func levelsAreValid(entry: Double, stopLoss: Double?, target: Double?) -> Bool {
+        guard entry.isFinite, entry > 0 else { return false }
+        if let stopLoss, !(stopLoss.isFinite && stopLoss > 0 && stopLoss < entry) { return false }
+        if let target, !(target.isFinite && target > entry) { return false }
+        return true
+    }
+
+    /// Opens a long paper trade and deducts `quantity × entry` from available cash. Stop-loss and target are
+    /// optional (D17).
     @discardableResult
     func open(_ draft: TradeDraft) throws -> PaperTrade {
         let symbol = TradeDraft.normalizedSymbol(draft.symbol)
         guard TradeDraft.isValidSymbol(symbol) else { throw LedgerError.invalidSymbol }
 
         let entry = Money.roundToPaise(draft.entryPrice)
-        let stopLoss = Money.roundToPaise(draft.stopLoss)
-        let target = Money.roundToPaise(draft.targetPrice)
-        guard [entry, stopLoss, target].allSatisfy({ $0.isFinite && $0 > 0 }),
-              stopLoss < entry, entry < target
-        else { throw LedgerError.invalidLevels }
+        let stopLoss = draft.stopLoss.map(Money.roundToPaise)
+        let target = draft.targetPrice.map(Money.roundToPaise)
+        guard Self.levelsAreValid(entry: entry, stopLoss: stopLoss, target: target) else {
+            throw LedgerError.invalidLevels
+        }
         guard draft.quantity >= 1 else { throw LedgerError.invalidQuantity }
 
         let wallet = try wallet()
@@ -105,19 +147,46 @@ struct TradeLedger {
         return trade
     }
 
-    /// Records the latest LTP and reports whether it crossed the stop-loss or the target.
+    /// Records the latest LTP and reports whether it crossed a stop-loss or target that is set.
     @discardableResult
     func recordPrice(_ price: Double, for trade: PaperTrade, at date: Date = .now) throws -> PriceAlert? {
+        try recordPrices([PriceObservation(price: price, timestamp: date)], for: trade)?.alert
+    }
+
+    /// Records several prices — e.g. the daily closes since the last sync — oldest first, in one save. Each adds a
+    /// snapshot; the newest becomes the trade's current price. Returns the first observation that crossed a level
+    /// (checked with its low and high), or `nil`. All-or-nothing: an invalid price records none of them.
+    @discardableResult
+    func recordPrices(_ observations: [PriceObservation], for trade: PaperTrade) throws -> PriceCrossing? {
         guard trade.isOpen else { throw LedgerError.tradeNotOpen }
-        let price = Money.roundToPaise(price)
-        guard price.isFinite, price > 0 else { throw LedgerError.invalidPrice }
+        let rounded = observations
+            .map { observation in
+                PriceObservation(
+                    price: Money.roundToPaise(observation.price),
+                    low: Money.roundToPaise(observation.low),
+                    high: Money.roundToPaise(observation.high),
+                    timestamp: observation.timestamp
+                )
+            }
+            .sorted { $0.timestamp < $1.timestamp }
+        guard rounded.allSatisfy({ [$0.price, $0.low, $0.high].allSatisfy { $0.isFinite && $0 > 0 } }) else {
+            throw LedgerError.invalidPrice
+        }
+        guard let newest = rounded.last else { return nil }
 
         try commit {
-            trade.currentPrice = price
-            trade.priceHistory.append(PriceSnapshot(price: price, timestamp: date))
+            for observation in rounded {
+                trade.priceHistory.append(PriceSnapshot(price: observation.price, timestamp: observation.timestamp))
+            }
+            trade.currentPrice = newest.price
         }
-        if price <= trade.stopLoss { return .stopLossHit }
-        if price >= trade.targetPrice { return .targetHit }
+        for observation in rounded {
+            if let alert = PriceAlert.evaluate(
+                low: observation.low, high: observation.high, stopLoss: trade.stopLoss, target: trade.targetPrice
+            ) {
+                return PriceCrossing(alert: alert, observation: observation)
+            }
+        }
         return nil
     }
 

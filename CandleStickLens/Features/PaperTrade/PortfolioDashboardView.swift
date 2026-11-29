@@ -1,13 +1,16 @@
 import SwiftData
 import SwiftUI
 
-/// Virtual equity, cash and P&L at a glance, pattern win rates, and the open / closed trade lists.
+/// Virtual equity, cash and P&L at a glance, the latest market-sync news, pattern win rates, and the open / closed
+/// trade lists. Screener CSVs can be imported from the toolbar (D19).
 struct PortfolioDashboardView: View {
+    @Environment(MarketStore.self) private var market: MarketStore?
     @Query private var wallets: [VirtualWallet]
     @Query(sort: \PaperTrade.entryDate, order: .reverse) private var trades: [PaperTrade]
 
     @State private var segment: Segment = .open
     @State private var selectedTrade: PaperTrade?
+    @State private var isImporting = false
 
     enum Segment: String, CaseIterable, Identifiable {
         case open = "Open Positions"
@@ -36,6 +39,9 @@ struct PortfolioDashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                    if let market, let update = market.update {
+                        MarketUpdateBanner(update: update, onDismiss: market.dismissUpdate)
+                    }
                     metricsGrid
                     if !winRates.isEmpty { winRatePills }
                     Picker("Trades", selection: $segment) {
@@ -43,11 +49,26 @@ struct PortfolioDashboardView: View {
                     }
                     .pickerStyle(.segmented)
                     tradeList
+                    if segment == .open, let missing = market?.missingSymbols, !missing.isEmpty {
+                        Text("No market data for \(missing.joined(separator: ", ")) — update \(missing.count == 1 ? "its" : "their") price by hand.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(Theme.Spacing.l)
             }
             .background(Theme.canvas)
             .navigationTitle("Portfolio")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isImporting = true
+                    } label: {
+                        Label("Import Screener CSV", systemImage: "square.and.arrow.down")
+                    }
+                }
+            }
+            .screenerImporter(isPresented: $isImporting)
             .sheet(item: $selectedTrade) { trade in
                 UpdatePriceSheet(trade: trade)
             }
@@ -111,7 +132,7 @@ struct PortfolioDashboardView: View {
                 ContentUnavailableView(
                     "No open positions",
                     systemImage: "tray",
-                    description: Text("Scan a chart in the Scanner tab to plan a trade.")
+                    description: Text("Scan a chart in the Scanner tab, buy from the Market tab, or import a screener CSV.")
                 )
             case .closed:
                 ContentUnavailableView(
@@ -150,5 +171,6 @@ struct PortfolioDashboardView: View {
 
 #Preview {
     PortfolioDashboardView()
+        .environment(MarketStore.preview)
         .modelContainer(PreviewSampleData.shared)
 }

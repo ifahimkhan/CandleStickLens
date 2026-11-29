@@ -1,8 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// Settings tab: risk per trade and default reward : risk, virtual capital top-up and reset (through `TradeLedger`),
-/// the App Group prepared for a future Share Extension, and the offline / paper-trading disclaimer.
+/// Settings tab: risk per trade and default reward : risk, the amount per stock for trades without a stop-loss,
+/// market-data sync, virtual capital top-up and reset (through `TradeLedger`), the App Group prepared for a future
+/// Share Extension, and the paper-trading disclaimer.
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var profiles: [UserRiskProfile]
@@ -39,7 +40,9 @@ struct SettingsView: View {
             Form {
                 if let profile = profiles.first {
                     RiskSettingsSection(profile: profile, equity: equity)
+                    AmountSettingsSection(profile: profile, isEditing: $isEditing)
                 }
+                MarketDataSection()
                 capitalSection
                 shareExtensionSection
                 aboutSection
@@ -155,7 +158,7 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section("About") {
-            Text("Works 100 % offline · No market-data APIs · Simulated paper trades only — not investment advice.")
+            Text("Daily prices sync from your stock-entry repository on GitHub; everything else stays on this device. Simulated paper trades only — not investment advice.")
                 .font(.subheadline)
             LabeledContent("Version") {
                 Text("\(Self.bundleValue("CFBundleShortVersionString")) (\(Self.bundleValue("CFBundleVersion")))")
@@ -268,6 +271,127 @@ private struct RiskSettingsSection: View {
     }
 }
 
+/// Amount per stock for trades without a stop-loss (D18): screener buys and plain paper trades. Saved explicitly
+/// (the decimal pad has no Return key), into the `UserRiskProfile` — not cash, so no ledger involved.
+private struct AmountSettingsSection: View {
+    let profile: UserRiskProfile
+    let isEditing: FocusState<Bool>.Binding
+
+    @Environment(\.modelContext) private var modelContext
+    @State private var amountText: String
+    @State private var notice: String?
+    @State private var saveError: String?
+
+    init(profile: UserRiskProfile, isEditing: FocusState<Bool>.Binding) {
+        self.profile = profile
+        self.isEditing = isEditing
+        _amountText = State(initialValue: DecimalInput.text(profile.resolvedAmountPerTrade))
+    }
+
+    private var amount: Double? { DecimalInput.parse(amountText).flatMap { $0 > 0 ? Money.roundToPaise($0) : nil } }
+
+    var body: some View {
+        Section {
+            HStack(spacing: Theme.Spacing.xs) {
+                Text("Per stock")
+                    .frame(minWidth: 96, alignment: .leading)
+                Text("₹")
+                    .foregroundStyle(.secondary)
+                TextField("Amount", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .monospacedDigit()
+                    .focused(isEditing)
+                Button("Save", action: save)
+                    .buttonStyle(.borderless)
+                    .disabled(amount == nil || amount == profile.resolvedAmountPerTrade)
+            }
+            if let notice {
+                Label(notice, systemImage: "checkmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.profit)
+            }
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.loss)
+            }
+        } header: {
+            Text("Trades without a stop-loss")
+        } footer: {
+            Text("Screener buys and trades without a stop-loss invest this amount per stock: quantity = amount ÷ price, rounded down.")
+        }
+    }
+
+    private func save() {
+        guard let amount else { return }
+        isEditing.wrappedValue = false
+        profile.amountPerTrade = amount
+        do {
+            try modelContext.save()
+            saveError = nil
+            notice = "New trades without a stop-loss invest \(INRFormat.currency(amount)) per stock."
+        } catch {
+            notice = nil
+            saveError = "Couldn't save the amount: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// Sync status and **Sync now** for the daily prices from GitHub (D16).
+private struct MarketDataSection: View {
+    @Environment(MarketStore.self) private var market: MarketStore?
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        Section {
+            LabeledContent("Source") {
+                Link("stock-entry on GitHub", destination: MarketDataSource.repository)
+            }
+            LabeledContent("Latest close") {
+                Text(market?.dataset?.latestDate.map { MarketCalendar.text($0, withYear: true) } ?? "—")
+                    .monospacedDigit()
+            }
+            LabeledContent("Stocks") {
+                Text(INRFormat.quantity(market?.dataset?.quotes.count ?? 0))
+                    .monospacedDigit()
+            }
+            LabeledContent("Last checked") {
+                if let lastCheckedAt = market?.lastCheckedAt {
+                    Text(lastCheckedAt, format: .relative(presentation: .named))
+                } else {
+                    Text("Never")
+                }
+            }
+            HStack {
+                Button("Sync Now") {
+                    guard let market else { return }
+                    Task { await market.sync(context: modelContext) }
+                }
+                .disabled(market == nil || market?.isBusy == true || market?.canSync == false)
+                if market?.phase == .syncing {
+                    Spacer()
+                    ProgressView()
+                        .accessibilityLabel("Syncing")
+                }
+            }
+            if let errorMessage = market?.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.loss)
+            }
+            if let notice = market?.notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Market data")
+        } footer: {
+            Text("Syncs by itself once a day after 17:30 IST, when the scanner has published the NSE close, or with Sync Now. Saved on this device, so the app works offline between syncs. Open trades get each new close; syncing never closes a trade.")
+        }
+    }
+}
+
 /// Unsigned number formats in the fixed `en_IN` locale. `INRFormat` only offers signed percentages;
 /// `TradeActionSheet` and `PortfolioDashboardView` carry similar local helpers — candidates to move into `INRFormat`.
 private enum SettingsFormat {
@@ -288,5 +412,6 @@ private enum SettingsFormat {
 
 #Preview {
     SettingsView()
+        .environment(MarketStore.preview)
         .modelContainer(PreviewSampleData.shared)
 }

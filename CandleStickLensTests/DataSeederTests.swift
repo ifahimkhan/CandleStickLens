@@ -21,6 +21,8 @@ struct DataSeederTests {
         #expect(wallets.first?.availableCash == 100_000)
         #expect(profiles.first?.riskPercentPerTrade == 1.0)
         #expect(profiles.first?.defaultRRMultiplier == 2.0)
+        #expect(profiles.first?.amountPerTrade == nil, "not seeded: nil reads as the default (D18)")
+        #expect(profiles.first?.resolvedAmountPerTrade == 10_000)
         withExtendedLifetime(container) {}
     }
 

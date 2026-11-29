@@ -8,17 +8,18 @@
 
 - **Name**: CandleStickLens. The spec spells it "CandlestickLens"; the on-disk folders, target and module are
   `CandleStickLens` — always use that exact casing in paths (`@testable import CandleStickLens`).
-- **Purpose**: Offline iOS app for Indian equity traders (NSE/BSE) to scan chart screenshots, size positions
-  by risk, and track manual paper trades locally.
+- **Purpose**: iOS app for Indian equity traders (NSE/BSE) to scan chart screenshots, size positions, follow daily
+  prices synced from the owner's GitHub scanner repo, import screener CSVs, and track paper trades locally.
 - **Users**: Retail swing/positional traders working from Kite (mobile) and TradingView (desktop) screenshots.
-- **Platform**: iOS 17.0+, iPhone + iPad, SwiftUI. Single user, on-device. No accounts, no network, no secrets.
-- **Status**: Greenfield — Xcode 26.5 template ("Initial Commit"). Prompts in `prompts/` build it.
+- **Platform**: iOS 17.0+, iPhone + iPad, SwiftUI. Single user, on-device. No accounts or secrets; the only network
+  use is the daily price sync (D16).
+- **Status**: Prompts 1–8 merged (PRs #1–#8); feature 9 — market data, Market tab, screener import — built directly.
 
 ## Decisions (override here — prompts follow this table)
 
 | # | Topic | Default | Why |
 |---|-------|---------|-----|
-| D1 | Direction | Long-only: `stopLoss < entry < target` | All pattern tags are bullish; delivery shorts don't exist |
+| D1 | Direction | Long-only: `stopLoss < entry < target` **when those levels are set** (D17) | All pattern tags are bullish; delivery shorts don't exist |
 | D2 | Charges | None (no brokerage/STT/GST/stamp duty) | Not in spec |
 | D3 | Risk base | `riskAmount = currentEquity × risk% / 100` | Standard account-% sizing |
 | D4 | Cash shortfall | Pre-fill `affordableQuantity` + warning; ledger rejects `capitalRequired > availableCash` | Cash never negative |
@@ -33,18 +34,21 @@
 | D13 | Pattern detection | Stub returns `[]` unless a CoreML model is bundled; user always picks the tag | Never fabricate detections |
 | D14 | Deleting trades | Not in v1 (only Settings → Reset wipes everything) | Keeps realized P&L consistent with cash |
 | D15 | Number display | Always `en_IN`, ₹, 2 decimals, regardless of device locale | Spec |
+| D16 | Market data | Sync daily bars + names from the public repo `github.com/ifahimkhan/stock-entry` (raw.githubusercontent.com): automatically at most once a day, plus **Sync now**; cached on device, works offline between syncs | Owner's daily scanner repo (replaces "no network") |
+| D17 | Stop-loss / target | Optional on every trade; screener buys have none; alerts only when a level exists | Owner: "this is paper trade, don't put target / stop-loss" |
+| D18 | Sizing without SL | Fixed ₹ amount per stock: `UserRiskProfile.amountPerTrade` (nil → ₹10,000); `qty = floor(amount ÷ price)`, capped by cash | Risk sizing needs an SL |
+| D19 | Screener import | CSV via file importer → pick list (already-held stocks unselected) → **Buy selected** at the latest synced close; pattern from the file name | Owner's channel-scan CSVs |
 
 ## Tech Stack
 
 - Xcode 26.5 (17F42), Swift 6.3.2, iOS SDK 26.5, deployment target iOS 17.0.
-- UI: SwiftUI. UIKit only for `UIImage` / `UIGraphicsImageRenderer` image utilities.
-- State: Observation `@Observable` view models (no `ObservableObject`, no Combine).
+- UI: SwiftUI + Swift Charts (daily candles). UIKit only for `UIImage` / `UIGraphicsImageRenderer` image utilities.
+- State: Observation `@Observable` view models (no `ObservableObject`, no Combine). No SPM, auth or secrets.
 - Persistence: SwiftData (`@Model`, `@Query`, `ModelContainer`). No Core Data; no UserDefaults for app state.
 - Vision: `VNRecognizeTextRequest` (iOS 13+, not deprecated ✅; never pin Revision1/2 — deprecated in iOS 18).
   CoreML hook only (no model shipped).
-- Photos: `PhotosPicker` (out-of-process; no photo-library usage string needed).
-- Tests: Swift Testing (`import Testing`, `@Test`, `#expect`) in `CandleStickLensTests`. UI-test target = template.
-- Dependencies: none (no SPM). Network: none. Auth: none. Env vars/secrets: none.
+- Photos: `PhotosPicker` (out-of-process; no photo-library usage string needed). CSVs: SwiftUI `.fileImporter`.
+- Network: `URLSession` HTTPS GETs for D16 only. Tests: Swift Testing in `CandleStickLensTests`; UI tests = template.
 
 ## Build Settings That Shape the Code
 
@@ -73,82 +77,77 @@ xcodebuild -project CandleStickLens.xcodeproj -scheme CandleStickLens \
   -only-testing:CandleStickLensTests test 2>&1 | grep -E 'failed|error:|\*\* TEST' | sort -u
 ```
 
-- Keep the `.swift:line:col:` filter: Xcode 26 prints `appintentsmetadataprocessor … warning: Metadata extraction
-  skipped` on every build — tool noise, not a code warning ✅.
+- Keep the `.swift:line:col:` filter: Xcode 26 prints an `appintentsmetadataprocessor … warning` on every build ✅.
 - Back-deploy check before release: add `-destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5'`.
-- Never run Vision OCR in unit tests: one tiny image took 46 s (iOS 26.5 sim) and 204 s (iOS 18.5 sim) ✅.
+- Never run Vision OCR or the network in unit tests (OCR: 26–204 s per tiny image ✅). The app hosting the tests
+  gets `MarketStore(service: nil)` (`XCTestConfigurationFilePath` is set ✅), so hosted runs never sync.
 - `xcodebuild test` runs on throwaway simulator clones (parallel testing) that are deleted afterwards. To inspect the
   real store, pass `-parallel-testing-enabled NO`; it lives at `<app data container>/Library/Application Support/default.store` ✅.
+- `print` from tests on clones only reaches the result bundle: `xcrun xcresulttool get log --type action --path …` ✅.
 
 ## Concurrency Rules
 
-- Types in the app target are implicitly `@MainActor`. A nonisolated test calling them fails with
-  "call to main actor-isolated … in a synchronous nonisolated context" ✅.
-- Mark pure value types `nonisolated`: math engines, `PriceScale`, formatters, DTOs, enums, `Error` types.
+- Types in the app target are implicitly `@MainActor`; a nonisolated test calling them fails to compile ✅.
+- Mark pure value types `nonisolated`: math engines, `PriceScale`, parsers, formatters, DTOs, enums, `Error` types.
   They are then callable from plain test suites and background code ✅.
-- `@Model` classes are readable from nonisolated code ✅, but app code touches SwiftData only on the main actor
-  (`mainContext` / `@Environment(\.modelContext)`). No `ModelActor` in v1.
-- With approachable concurrency a plain `nonisolated async` func runs on the *caller's* actor (SE-0461). Heavy work
-  (Vision, image decode/resize) goes in `@concurrent` funcs — verified off-main, compiles at iOS 17.0 ✅.
-- Only Sendable values cross into `@concurrent` work: `CGImage` (`@unchecked Sendable` ✅), `UIImage`
-  (`NS_SWIFT_SENDABLE` ✅), `Data`, value structs. Convert Vision observations to plain structs before returning.
-  Never pass `@Model` objects across actors.
-- Test suites that call MainActor helpers (`TradeLedger`, `DataSeeder`, `ModelContainerFactory`) are `@MainActor` ✅.
+- `@Model` classes are readable from nonisolated code ✅ — their computed properties are nonisolated too, so constants
+  they read must be `nonisolated static let` (`DataSeeder.defaultAmountPerTrade`) ✅. App code touches SwiftData only
+  on the main actor (`mainContext` / `@Environment(\.modelContext)`). No `ModelActor` in v1.
+- A plain `nonisolated async` func runs on the *caller's* actor (SE-0461). Heavy work (Vision, image decode, CSV
+  parsing, downloads) goes in `@concurrent` funcs — verified off-main, compiles at iOS 17.0 ✅.
+- Only Sendable values cross into `@concurrent` work (`CGImage`, `UIImage`, `Data`, `URL`, value structs ✅).
+  Never pass `@Model` objects across actors. Suites calling MainActor helpers are `@MainActor` ✅.
 
-## Project Structure (target state)
+## Project Structure
 
 ```
 CandleStickLens/                      ← repo root
 ├── CLAUDE.md · prompts/ · .gitignore
 ├── CandleStickLens.xcodeproj
 ├── CandleStickLens/                  ← app target (synchronized folder)
-│   ├── App/            CandleStickLensApp · RootTabView
+│   ├── App/            CandleStickLensApp (creates MarketStore) · RootTabView (4 tabs, sync lifecycle)
 │   ├── Core/
 │   │   ├── Design/     Theme · FlatComponents
 │   │   ├── Formatting/ INRFormat
 │   │   ├── Storage/    VirtualWallet · UserRiskProfile · PaperTrade (+TradeStatus) · PriceSnapshot
 │   │   │               ModelContainerFactory · DataSeeder · AppGroup · PreviewSampleData
 │   │   ├── Math/       Money · PositionSizer · PnLEngine
-│   │   ├── Trading/    TradeDraft · TradeLedger
+│   │   ├── Trading/    TradeDraft · TradeLedger (+PriceAlert, PriceObservation)
+│   │   ├── Market/     MarketSymbol · MarketCalendar · DailyBar · DailyBarsParser · BarsSnapshot · CSVTable
+│   │   │               StockNamesParser · MarketDataset · MarketDataService · MarketSyncPolicy · BarReplay
+│   │   │               ScreenerCSV · ScreenerBuyPlan · MarketStore · PreviewMarketData
 │   │   └── Vision/     ImagePreprocessor · PriceScale · PriceAxisOCR · PatternDetector
 │   ├── Features/
 │   │   ├── Scanner/    ScannerView · ScannerViewModel · OverlayCanvas · OverlayGeometry
-│   │   ├── PaperTrade/ TradeActionSheet · PortfolioDashboardView · UpdatePriceSheet · TradeRowView
+│   │   ├── Market/     MarketWatchView · StockDetailView · CandleChartView · MarketUpdateBanner
+│   │   ├── Screener/   ScreenerImportView · ScreenerImporter (file importer modifier)
+│   │   ├── PaperTrade/ TradeActionSheet · PortfolioDashboardView · UpdatePriceSheet · TradeRowView · DecimalInput
 │   │   └── Settings/   SettingsView
 │   └── Assets.xcassets
 ├── CandleStickLensTests/             ← Swift Testing unit tests
 └── CandleStickLensUITests/           ← template, untouched
 ```
 
-## Domain Ownership Map
-
-| Domain | Directory / files | Prompt |
-|--------|-------------------|--------|
-| Architecture + design system | build settings, `App/`, `Core/Design/`, `Core/Formatting/`, `.gitignore` | 1 |
-| Storage | `Core/Storage/*`, container + seeding wiring in `App/CandleStickLensApp.swift` | 2 |
-| Domain logic | `Core/Math/*`, `Core/Trading/*` | 3 |
-| Vision | `Core/Vision/*` | 4 |
-| Paper-trade UI | `Features/PaperTrade/*` | 5 |
-| Scanner UI | `Features/Scanner/*` | 6 |
-| Settings UI | `Features/Settings/*` | 7 |
-| Tests | `CandleStickLensTests/*` | 8 |
-
 ## Architecture Rules
 
-- Layers: SwiftUI views → `@Observable` view model (only where a screen has real state: Scanner) →
-  Core services (`TradeLedger`, `PriceAxisOCR`, `PatternDetector`) → SwiftData models / pure engines.
+- Layers: SwiftUI views → `@Observable` view model / store (Scanner, `MarketStore`) → Core services (`TradeLedger`,
+  `PriceAxisOCR`, `PatternDetector`, `MarketDataService`) → SwiftData models / pure engines.
 - **`TradeLedger` is the only code that mutates `VirtualWallet`** (cash, capital) or a trade's lifecycle
-  (status, exit, price history). Views never do cash math.
+  (status, exit, price history) — including market auto-updates. Views never do cash math.
 - `PositionSizer` and `PnLEngine` are pure, `nonisolated`, deterministic — no SwiftData or UI imports.
   `PnLEngine` takes `TradeFigures` value snapshots built from `PaperTrade`.
 - Money is `Double` (spec). Round every stored wallet mutation to paise (`Money.roundToPaise`).
   Tests compare money with tolerance 0.005.
 - Exactly one `VirtualWallet` and one `UserRiskProfile`, created by `DataSeeder.seedIfNeeded` (idempotent).
 - Navigation: `RootTabView` = `TabView` with `.tabItem` + `.tag` (iOS 18's `Tab` API is unavailable at 17.0).
-  Each tab's root view (`ScannerView`, `PortfolioDashboardView`, `SettingsView`) owns its `NavigationStack`;
-  `RootTabView` hosts them directly — never wrap them in a second stack. Sheets use `.sheet(item:)` with Identifiable values.
-- Scanner → trade hand-off is the `TradeDraft` value. Its `patternType` is a `String` (`PatternTag.rawValue`)
-  so `Core/Trading` never imports `Core/Vision` types.
+  Each tab's root view owns its `NavigationStack`; `RootTabView` hosts them directly — never wrap them in a second
+  stack. Sheets use `.sheet(item:)` with Identifiable values.
+- Scanner / Market / screener → trade hand-off is the `TradeDraft` value. Its `patternType` is a `String`
+  (`PatternTag.rawValue` or a screener pattern name) so `Core/Trading` never imports `Core/Vision` types.
+- `MarketStore` is created once in the App and injected with `.environment(_:)`; views read it as an **optional**
+  `@Environment(MarketStore.self) var market: MarketStore?` so a missing injection can't crash. Previews and render
+  harnesses inject `MarketStore.preview` (`PreviewMarketData`: 120 bars per `PreviewSampleData` symbol + NAM-INDIA).
+- Attach `.fileImporter` / `.sheet` to screen content, not to toolbar items (`.screenerImporter(isPresented:)`).
 - APIs newer than iOS 17 only behind `if #available`; prefer iOS 17 equivalents.
 - Every async action shows progress and a readable error (`LocalizedError`). Never swallow errors.
 - Number fields are text-backed via `DecimalInput`; never `TextField(value:format:)` with `.decimalPad` (stale values).
@@ -158,30 +157,26 @@ CandleStickLens/                      ← repo root
 
 ## Coordinate Spaces (Scanner + Vision)
 
-- Canonical space = **unit image space**: `unitY ∈ [0, 1]`, 0 = top edge of the orientation-normalised image,
-  1 = bottom. Ticks, calibration points and line positions live here, independent of resolution and aspect ratio.
-- Vision → unit: boxes are normalised to the cropped image with a bottom-left origin:
-  `pixelY = cropRect.minY + (1 − box.midY) × cropRect.height`; `unitY = pixelY / imageHeight`
-  (`cropRect` in top-left pixel coordinates, as `CGImage.cropping(to:)` uses).
-- Unit → view: compute the aspect-fit rect of the image inside the canvas (`OverlayGeometry.fittedRect`), then
-  `viewY = rect.minY + unitY × rect.height`. Never use the container height — letterbox bars differ between tall
-  Kite (≈ 9:19.5) and wide TradingView (16:9) screenshots.
-- Price ↔ unit: `PriceScale` (`price = slope × unitY + intercept`, `slope < 0`). Trade lines store **prices only**;
-  their unitY is derived on every layout pass.
-- Normalise EXIF orientation (redraw to `.up`) before OCR or display so pixel rows match what the user sees.
+- Canonical = **unit image space** (`unitY ∈ [0, 1]`, 0 = top of the orientation-normalised image). Vision → unit:
+  `pixelY = cropRect.minY + (1 − box.midY) × cropRect.height`, `unitY = pixelY / imageHeight` (crop-relative boxes,
+  bottom-left origin; `cropRect` in top-left pixels). Unit → view through the aspect-fit rect
+  (`OverlayGeometry.fittedRect`) — never the container height (letterboxing differs between Kite and TradingView).
+- `PriceScale`: `price = slope × unitY + intercept`, `slope < 0`. Trade lines store prices only. Normalise EXIF first.
 
 ## SwiftData Schema (summary — source of truth is `Core/Storage/`)
 
 | Model | Fields | Notes |
 |-------|--------|-------|
 | `VirtualWallet` | `initialCapital`, `availableCash` | Seed ₹1,00,000 / ₹1,00,000; `initialCapital` includes top-ups |
-| `UserRiskProfile` | `riskPercentPerTrade` (1.0 = 1%), `defaultRRMultiplier` | Seed 1.0 / 2.0 |
-| `PaperTrade` | `id` (unique UUID), `symbol`, `patternType`, `entryPrice`, `stopLoss`, `targetPrice`, `currentPrice`, `quantity`, `statusRaw` (+ computed `status`), `entryDate`, `exitDate?`, `exitPrice?`, `notes`, `chartImageData?` (`.externalStorage`), `priceHistory` (cascade) | Logic-free |
+| `UserRiskProfile` | `riskPercentPerTrade` (1.0 = 1%), `defaultRRMultiplier`, `amountPerTrade?` (D18) | Seed 1.0 / 2.0 / nil → ₹10,000 |
+| `PaperTrade` | `id` (unique UUID), `symbol`, `patternType`, `entryPrice`, `stopLoss?`, `targetPrice?` (D17), `currentPrice`, `quantity`, `statusRaw` (+ computed `status`), `entryDate`, `exitDate?`, `exitPrice?`, `notes`, `chartImageData?` (`.externalStorage`), `priceHistory` (cascade) | Logic-free |
 | `PriceSnapshot` | `timestamp`, `price`, `trade?` (inverse) | Relationship arrays are unordered — sort by timestamp |
 
 - `TradeStatus`: `open`, `closedWin`, `closedLoss` (String raw values, `nonisolated`, Codable, Sendable).
 - Predicates compare `statusRaw` with a captured local (`let open = TradeStatus.open.rawValue`) ✅.
 - Store: `ModelConfiguration(schema:isStoredInMemoryOnly:groupContainer: .none)` ✅. Tests/previews: in-memory.
+- Schema changes must be lightweight-migratable (new fields optional). Optional `stopLoss`/`targetPrice` + new
+  `amountPerTrade` migrated a real old store with a trade on iOS 26.5 and 18.5, values kept ✅ — repeat for any change.
 - Chart images: downscale to ≤ 2048 px long edge, JPEG quality 0.8, before saving.
 
 ## Domain Math (long-only, all ₹)
@@ -189,6 +184,8 @@ CandleStickLens/                      ← repo root
 - `riskAmount = paise(equity × risk% / 100)`; `riskPerShare = paise(entry − SL)`, must be > 0.
 - `quantity = floor(riskAmount / riskPerShare + 1e-9)`. Paise rounding is mandatory:
   `floor(1000 / (110.2 − 110.0))` = 4999 on raw doubles, 5000 after rounding ✅.
+- No SL (D18): `qty = floor(amount / price + 1e-9)`, capped by cash — ₹10,000 at ₹1,047 → 9 shares, ₹9,423 ✅.
+  Screener buys size in list order against the cash left (`ScreenerBuyPlan`).
 - `affordableQuantity = min(quantity, floor(availableCash / entry))`; `capitalRequired = paise(qty × entry)`.
 - `target(rr) = entry + rr × riskPerShare`; `target1to2` uses rr 2, `target1to3` rr 3; default rr from profile.
 - Open: `cash −= paise(qty × entry)`. Close: `cash += paise(qty × exit)`.
@@ -197,23 +194,39 @@ CandleStickLens/                      ← repo root
 - `equity = cash + Σ open(qty × currentPrice)`. Invariant: `realized + unrealized = equity − initialCapital`.
 - Portfolio realized % = realized / initialCapital × 100; unrealized % = unrealized / Σ open cost basis × 100.
 - Win rate per `patternType` = wins / closed trades of that pattern (open trades excluded; 0-closed patterns hidden).
-- Alerts on LTP update: `LTP ≤ SL` → stop-loss hit; `LTP ≥ target` → target hit (in-app alert only).
+- Alerts (`PriceAlert.evaluate`, only levels that are set): `low ≤ SL` → stop-loss, `high ≥ target` → target; a manual
+  LTP passes itself as low and high; a daily bar its own range; both in one bar → stop-loss (worse case).
+
+## Market Data (D16–D19)
+
+- Bars: `https://raw.githubusercontent.com/ifahimkhan/stock-entry/main/data/daily_bars.csv` — `Ticker,Date,Open,High,
+  Low,Close,Volume`, 826 tickers × ≤ 500 bars, 27 MB (≈ 7 MB gzip), one block per ticker, oldest first ✅. Names:
+  `…/main/Final_data_greater_1000_debt_0.02.csv` (`Stock Name,Ticker,…,Sector`): 807 of 826 named — 19 rows have an
+  empty name ✅ (`tickers.csv` covers only 286). `MarketSymbol.normalize` strips `.NS`/`.BO`/`NSE:` everywhere.
+- Fetch (`MarketDataService`): `URLSession.download` → `DailyBarsParser` → `BarsSnapshot` (binary plist of raw
+  `DailyBar`s) in `Caches/MarketData/`; the CSV is not kept. GitHub's ETag is weak: `If-None-Match` returns 304 only
+  with gzip accepted (URLSession's default) ✅. `URLCache` off; one retry if a download stalls ✅; `sync.json` = ETags + times.
+- Speed ✅ (Debug, simulators): CSV parse ≈ 6 s on iOS 26.5 — only after a download, in `@concurrent` code; snapshot
+  load 0.05–0.07 s at launch; first full sync 4.6 s on iOS 18.5; peak memory +55 MB while syncing.
+- Auto-sync (`MarketSyncPolicy`): at launch and on foreground, only if the last check is older than the latest 17:30
+  IST (the scanner commits from 16:13 IST on weekdays, never half-day candles). **Sync now**: Market tab, Settings.
+- Auto-update (`BarReplay`, pure): per open trade, bars that closed after both its entry and newest snapshot, oldest
+  first, stamped 15:30 IST (or now, if earlier) → `TradeLedger.recordPrices`. One Portfolio banner + tab badge for
+  crossings; never auto-closes; symbols without data are listed under the open trades.
+- Screener CSV (`ScreenerCSV` on `CSVTable`): headers matched case/space-insensitively; BOM, CRLF, quotes, `;`/tab,
+  `sep=`, UTF-16, Windows-1252; `Ticker` required; `Close`, `Lower line`, `Upper line`, `Where`, `RSI` optional.
+  Pattern from the file name (`29-11-2026-channelascending.csv` → `Channel Ascending`); price = synced close, else CSV.
+- Candle chart: Swift Charts, x = bar index (no weekend gaps) labelled with dates, 90–120 bars, lines only for set levels.
 
 ## Vision Pipeline
 
-- `PriceAxisOCR`: crop the rightmost 18% (full height) of the normalised `CGImage` → `VNRecognizeTextRequest`
-  (`.accurate`, `usesLanguageCorrection = false`) → `PriceLabelParser` → `AxisTick(unitY, price)` → `PriceScale.fit`.
-- Parser: strip `₹`, commas, spaces; accept `^\d{1,7}(\.\d{1,2})?$`; reject anything containing `:`, `%`,
-  letters (K/M/L/Cr) or a sign.
-- Fit = robust consensus: candidate pairs with |ΔunitY| ≥ 0.05 → inliers within 0.006 unitY → least-squares refit
-  → drop inliers whose residual > 0.004 → refit once more. Accept only if ≥ 3 inliers, slope < 0, inlier span
-  ≥ 0.25; otherwise `nil` → manual two-point calibration. (Without the trim pass a single label 0.005 off the
-  line leaves residual 0.00408 after refit and would reject an otherwise good 6-tick fit — computed.)
-- Outliers to expect: header LTP / %-change text, RSI and volume pane scales. Axis "last price" labels sit on
-  the line and are inliers ✅ (fixture verified).
-- Log-scale charts fail the fit → manual calibration (v1 limitation).
-- LTP from a screenshot (UpdatePriceSheet): OCR the whole image → parsed candidates ranked by closeness to the
-  current price → the user taps one. Never auto-apply OCR output.
+- `PriceAxisOCR`: rightmost 18% of the normalised `CGImage` → `VNRecognizeTextRequest` (`.accurate`, no language
+  correction) → `PriceLabelParser` → `AxisTick` → `PriceScale.fit`.
+- Parser: strip `₹`, commas, spaces; accept `^\d{1,7}(\.\d{1,2})?$`; reject `:`, `%`, letters (K/M/L/Cr) or signs.
+- Fit: pairs with |ΔunitY| ≥ 0.05 → inliers within 0.006 → least squares → drop residuals > 0.004 → refit. Accept
+  only with ≥ 3 inliers, slope < 0, span ≥ 0.25; otherwise `nil` → manual two-point calibration. Header LTP and
+  RSI/volume scales are outliers; axis last-price labels are inliers ✅. Log-scale charts → manual calibration.
+- Screenshot LTP: OCR candidates the user taps; never auto-apply.
 
 ## Design System — Flat 2.0
 
@@ -221,19 +234,17 @@ CandleStickLens/                      ← repo root
   border `Color.primary.opacity(0.12)`; surfaces from system grouped backgrounds (dark mode automatic).
 - Surfaces: flat fill + 1 pt border, corner radius 12 (`.continuous`). **No shadows, gradients, blur or
   materials** in app-drawn UI.
-- Type: SF Pro system text styles (Dynamic Type). Every ₹ / qty / % value uses `.monospacedDigit()`.
-- Spacing 4 / 8 / 12 / 16 / 24; touch targets ≥ 44 pt.
-- All money text goes through `INRFormat`: `₹1,25,000.00` (✅ on iOS sims), `₹1,23,45,678.90`, signed `+₹1,250.50` /
-  `-₹500.00` (ASCII hyphen), zero `₹0.00`, percent `+4.58%` / `-1.50%` / `0.00%`, quantity `1,25,000`
-  (✅ via macOS Foundation, same ICU data — prompt 8 confirms them on iOS).
-- P&L tint: > 0 profit green, < 0 loss red, 0 secondary.
+- Type: SF Pro text styles (Dynamic Type); every ₹ / qty / % uses `.monospacedDigit()`. Spacing 4/8/12/16/24; touch ≥ 44 pt.
+- All money text goes through `INRFormat` (✅ on iOS 26.5 + 18.5): `₹1,25,000.00`, `₹1,23,45,678.90`, signed
+  `+₹1,250.50` / `-₹500.00` (ASCII hyphen), zero `₹0.00`, percent `+4.58%` / `-1.50%` / `0.00%`, quantity `1,25,000`.
+- P&L tint: > 0 profit green, < 0 loss red, 0 secondary. Bar dates: `MarketCalendar.text` (`27 Nov`), always IST.
 
 ## Naming Conventions
 
 | Kind | Convention | Example |
 |------|-----------|---------|
 | Screens / sheets | `<Name>View`, `<Name>Sheet` | `PortfolioDashboardView`, `UpdatePriceSheet` |
-| View models | `<Feature>ViewModel` (`@Observable`) | `ScannerViewModel` |
+| View models | `<Feature>ViewModel` / `<Domain>Store` (`@Observable`) | `ScannerViewModel`, `MarketStore` |
 | SwiftData models | singular noun | `PaperTrade` |
 | Pure engines | noun, `nonisolated struct/enum` | `PositionSizer`, `PriceScale` |
 | Tests | `<Type>Tests.swift`, one suite per type | `PositionSizerTests` |
@@ -251,16 +262,14 @@ CandleStickLens/                      ← repo root
 
 ### Never
 - Edit `project.pbxproj` beyond the build settings a prompt names.
-- Add SPM packages, network calls, analytics, or market-data APIs.
+- Add SPM packages, analytics, or network calls other than the D16 sync from `ifahimkhan/stock-entry`.
 - Mutate wallet cash outside `TradeLedger`, or do money math in views.
 - Use enums in `#Predicate`, or pass `@Model` objects across actors.
-- Run Vision in unit tests, or fabricate pattern detections / OCR results.
+- Run Vision or the network in unit tests, or fabricate pattern detections / OCR results.
 - Use shadows, gradients or materials in app-drawn UI.
-- Commit or push unless the user asks.
+- Commit or push unless the user asks; no attribution lines in commits or PR descriptions.
 
 ## Prompt File Index
-
-Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute it."
 
 | # | File | Domain | Priority | Status | Depends on |
 |---|------|--------|----------|--------|-----------|
@@ -272,28 +281,20 @@ Run each prompt in a fresh session: "Read `prompts/prompt_N_….md` and execute 
 | 6 | `prompts/prompt_6_ui_scanner.md` | Scanner + OverlayCanvas | P1 | [x] done | 4, 5 |
 | 7 | `prompts/prompt_7_ui_settings.md` | Settings | P2 | [x] done | 3 |
 | 8 | `prompts/prompt_8_testing.md` | Unit tests | P1 | [x] done | 3, 4 (6 for geometry tests) |
+| 9 | — (built directly) | Market data sync, Market tab, screener import | P1 | [x] done | 1–8 |
 
-Parallel/early options: 4 can run right after 1 (alongside 2–3); 7 needs only 3; 8 can run right after 4
-(skip its geometry file) to lock the math before any UI exists.
+## Out of Scope / Future
 
-## Out of Scope (v1) / Future
-
-- Share Extension: needs the App Group entitlement **and** a deliberate store migration from the app sandbox
-  to the group container (not a flag flip — see D10).
-- Shorts, charges/taxes, multiple wallets, CloudKit, live prices, notifications, log-scale OCR, chart zoom,
+- Share Extension: needs the App Group entitlement **and** a deliberate store migration (not a flag flip — D10).
+- "Open in CandleStickLens" for CSVs: needs `CFBundleDocumentTypes`, which generated Info.plists can't declare.
+- Shorts, charges/taxes, multiple wallets, CloudKit, intraday/live prices, notifications, log-scale OCR, chart zoom,
   trade edit/delete.
-- Introduce a `VersionedSchema` + migration plan before the first schema change after release.
+- Introduce a `VersionedSchema` + migration plan before the first non-lightweight schema change.
 
 ## Change Log
 
 | Date | Change | Prompt |
 |------|--------|--------|
 | 2026-11-29 | Prompt set generated; decisions D1–D15 recorded; toolchain facts verified by scratch build | — |
-| 2026-11-29 | iOS 17.0 + Swift 6 settings; app entry in `App/`; `RootTabView` (3 placeholder tabs); `Theme`, `FlatComponents`, `INRFormat`; `.gitignore`. Prompt-set fix: tab root views own their `NavigationStack` | prompt_1 |
-| 2026-11-29 | SwiftData models (`VirtualWallet`, `UserRiskProfile`, `PaperTrade` + `TradeStatus`, `PriceSnapshot`), `ModelContainerFactory` (`groupContainer: .none`), `DataSeeder`, `AppGroup`, `PreviewSampleData.shared`; app wires container + seeding. Two launches leave 1 wallet (₹1,00,000) + 1 profile (1.0, 2.0) in the real store | prompt_2 |
-| 2026-11-29 | `Money`, `PositionSizer`, `PnLEngine` (+ `TradeFigures`, `PortfolioSummary`, `PatternWinRate`), `TradeDraft`, `TradeLedger` (+ `LedgerError`, `PriceAlert`, save-or-rollback). All reference fixtures matched exactly in a temporary test (deleted) | prompt_3 |
-| 2026-11-29 | `ImagePreprocessor` (ImageIO decode; `@MainActor` UIImage helpers), `PriceScale` (+ fit, parser, `VisionGeometry`), `PriceAxisOCR`, `PatternDetector` stub. Temporary checks (deleted) passed incl. real OCR on a synthetic 1179×2556 screenshot (26.8 s) | prompt_4 |
-| 2026-11-29 | `PortfolioDashboardView`, `TradeActionSheet`, `UpdatePriceSheet`, `TradeRowView`, `DecimalInput` (text-backed number fields); Portfolio tab live. Rendered light/dark in a temporary check (deleted): all figures match | prompt_5 |
-| 2026-11-29 | `OverlayGeometry`, `OverlayCanvas`, `ScannerViewModel`, `ScannerView` (+ `ScannerPreviewChart`); Scanner tab live. Temporary checks (deleted): view-model clamps/linking exact; tall, wide, landscape and calibration renders put lines on the right prices | prompt_6 |
-| 2026-11-29 | `SettingsView` (risk steppers saved immediately, top-up/reset via `TradeLedger`, App Group status, about); `PlaceholderTab` removed — all tabs live. Renders (deleted): settings figures match; 2% risk resizes the trade sheet | prompt_7 |
-| 2026-11-29 | 8 Swift Testing files, 63 tests (sizer, P&L, ledger, price-axis math, `INRFormat`, seeder, preview data, overlay geometry + Scanner lines), green on iOS 26.5 and 18.5. `patternStub` is slow on 26.5 (Core Image setup) | prompt_8 |
+| 2026-11-29 | Prompts 1–8 built and merged (PRs #1–#8): app shell, SwiftData, sizing / P&L / ledger, Vision OCR, Portfolio, Scanner, Settings, 63 unit tests green on iOS 26.5 + 18.5 | 1–8 |
+| 2026-11-29 | Feature 9 (D16–D19): optional SL/target + amount sizing (old store migrated in place), `Core/Market` (GitHub sync, byte parser, binary snapshot, bar replay), Market tab, stock detail with candles, screener CSV import, Settings sync + amount. Real sync, 304, the owner's CSV and the migration (iOS 26.5 + 18.5) checked in temporary tests (deleted); 73 tests / 115 cases green on both | 9 |
